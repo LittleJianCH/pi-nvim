@@ -103,9 +103,17 @@ class Session {
     run(async () => {
       await this.engine.detach();
       if (this.socket !== socket) return;
-      await this.engine.attach(90, 28, (events) => {
-        if (this.socket === socket) frame(socket, { type: "redraw", events });
-      });
+      await this.engine.attach(
+        90,
+        28,
+        (events) => {
+          if (this.socket === socket) frame(socket, { type: "redraw", events });
+        },
+        (value) => {
+          if (this.socket === socket)
+            frame(socket, { type: "statusline", value });
+        },
+      );
       ready = true;
       frame(socket, { type: "ready", options: this.options });
     });

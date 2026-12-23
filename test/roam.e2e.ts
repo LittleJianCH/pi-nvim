@@ -135,7 +135,11 @@ test(
       );
     }
     const panel = p.locator("[data-nvim-editor]");
+    const bar = panel.locator("[data-nvim-status]");
+    await bar.getByText("NORMAL").waitFor();
     if (process.env.NVIM_PREVIEW) {
+      await p.keyboard.type(":file example.lua");
+      await p.keyboard.press("Enter");
       await p.keyboard.type(":set nu | set ft=lua");
       await p.keyboard.press("Enter");
       await p.keyboard.type(
@@ -159,6 +163,8 @@ test(
       await p.keyboard.press("Enter");
     }
     await p.keyboard.type("ihello ");
+    await bar.getByText("INSERT").waitFor();
+    await bar.getByTitle(/Unsaved changes|未保存/).waitFor();
     const cdp = await p.context().newCDPSession(p);
     await cdp.send("Input.imeSetComposition", {
       text: "zhongwen",
@@ -179,11 +185,16 @@ test(
       grid &&
         size &&
         size.height > 400 &&
-        size.height - grid.height < 22 &&
+        size.height - grid.height - (await bar.boundingBox())!.height < 22 &&
         size.width - grid.width < 12,
       JSON.stringify({ grid, size }),
     );
     await button(/Editor settings|编辑器设置/).click();
+    const toggle = p.getByLabel(/Pi Roam statusline|Pi Roam 原生状态栏/);
+    await toggle.uncheck();
+    await bar.waitFor({ state: "hidden" });
+    await toggle.check();
+    await bar.waitFor();
     await p.getByLabel(/Match Pi Roam|跟随 Pi Roam/).uncheck();
     await p.getByLabel(/Match Pi Roam|跟随 Pi Roam/).check();
     await button(/Detach|断开/).click();
@@ -198,7 +209,7 @@ test(
     await p.locator("[data-nvim-editor][data-ready=true]").waitFor();
     await panel.locator("canvas").click({ position: { x: 8, y: 8 } });
     await ready();
-    await p.keyboard.type(":w check.txt");
+    await p.keyboard.type(":saveas check.txt");
     await p.keyboard.press("Enter");
     await t.waitFor(() =>
       assert.equal(

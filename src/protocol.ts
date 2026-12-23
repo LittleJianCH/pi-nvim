@@ -1,3 +1,4 @@
+import type { EditorStatus } from "./status.ts";
 export type Input =
   | { type: "keys"; keys: string }
   | { type: "paste"; text: string }
@@ -9,9 +10,13 @@ export type Input =
       row: number;
       col: number;
     };
-export type Request = Input | { type: "resize"; cols: number; rows: number };
+export type Request =
+  | Input
+  | { type: "statusline"; enabled: boolean }
+  | { type: "resize"; cols: number; rows: number };
 export type Options = { cwd: string; binary: string; clean: boolean };
 export type Frame =
+  | { type: "statusline"; value: EditorStatus }
   | { type: "ready"; options: Options }
   | { type: "redraw"; events: unknown[] }
   | { type: "end"; reason: string };
@@ -33,6 +38,10 @@ export function parse(input: string): Request | null {
     return null;
   }
   switch (m?.type) {
+    case "statusline":
+      if (typeof m.enabled === "boolean")
+        return { type: "statusline", enabled: m.enabled };
+      break;
     case "keys":
       if (typeof m.keys === "string" && m.keys.length <= 65536)
         return { type: "keys", keys: m.keys };

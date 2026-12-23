@@ -1,3 +1,5 @@
+import { statusBridge } from "./status-bridge.ts";
+import type { EditorStatus } from "./status.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { decodeMultiStream, encode } from "@msgpack/msgpack";
 import type { Options, Request } from "./protocol.ts";
@@ -15,6 +17,8 @@ export class Engine {
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly onExit: (reason: string) => void;
   private redraw?: Redraw;
+  private onStatus?: (state: EditorStatus) => void;
+  private statusEnabled = false;
   private nextId = 0;
   private started = false;
   private pending?: Pending;
@@ -45,10 +49,16 @@ export class Engine {
     void this.read().catch(fail);
   }
 
-  async attach(cols: number, rows: number, redraw: Redraw): Promise<void> {
+  async attach(
+    cols: number,
+    rows: number,
+    redraw: Redraw,
+    onStatus?: (state: EditorStatus) => void,
+  ): Promise<void> {
     if (this.redraw) throw new Error("Neovim UI already attached");
     // The initial grid and highlights can arrive before the RPC response.
     this.redraw = redraw;
+    this.onStatus = onStatus;
     try {
       await this.request("nvim_ui_attach", [
         cols,
@@ -70,6 +80,8 @@ export class Engine {
 
   async detach(): Promise<void> {
     if (!this.redraw) return;
+    this.input({ type: "statusline", enabled: false });
+    this.onStatus = undefined;
     this.redraw = undefined;
     // Await the response as a barrier before installing a new redraw sink.
     await this.request("nvim_ui_detach", []);
@@ -78,6 +90,12 @@ export class Engine {
   input(msg: Request): void {
     if (!this.redraw) return;
     switch (msg.type) {
+      case "statusline":
+        if (msg.enabled !== this.statusEnabled) {
+          this.statusEnabled = msg.enabled;
+          this.send([2, "nvim_exec_lua", [statusBridge, [msg.enabled]]]);
+        }
+        break;
       case "keys":
         this.send([2, "nvim_input", [msg.keys]]);
         break;
@@ -130,6 +148,13 @@ export class Engine {
       const [type, id, value] = message;
       if (type === 2 && id === "redraw" && Array.isArray(value)) {
         this.redraw?.(value);
+      } else if (
+        type === 2 &&
+        id === "jian.nvim.status" &&
+        this.statusEnabled &&
+        Array.isArray(value)
+      ) {
+        this.onStatus?.(value[0]);
       } else if (type === 1 && this.pending && id === this.pending.id) {
         const pending = this.pending;
         this.pending = undefined;

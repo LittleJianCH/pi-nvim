@@ -20,6 +20,7 @@
 - 默认读取服务端用户的 `init.lua`。勾选「使用干净配置启动」可用 `--clean -i NONE` 排查配置问题。启动参数只在创建新进程时生效。
 - 点击画布聚焦。试试 `:edit README.md`、`i`、`Esc`、`:w`。`Ctrl-V` 保留给 Vim；粘贴使用 `Cmd-V` 或浏览器支持的 `Ctrl-Shift-V`。鼠标行为由 Neovim 的 `mouse` 选项控制，可运行 `:set mouse=a`。
 - 在会话分栏中切换标签时，Neovim 视图保持挂载。鼠标移到编辑器上，点击右下角齿轮打开设置，可调整等宽字体、字号和行高。默认跟随 Pi Roam 深浅色外观，保留可读的语法颜色。取消「跟随 Pi Roam 主题」即可还原 Neovim 原始网格配色，无需重启，也不写入配置文件。
+- 默认启用「Pi Roam 原生状态栏」。底部显示模式、当前文件名、未保存标记、只读状态、Visual 选区行数、错误/警告数、行号与屏幕列。宽度足够时还会显示文件类型、编码、光标所在行的百分比和可用的 `gitsigns` 分支。点击右下角齿轮关闭此项可恢复 Neovim 自带的状态栏（包括 lualine）。此功能只在当前进程内注册事件，向浏览器发送元数据而非选中内容，不提供 Agent 访问。
 - `:`、`/` 等命令行和标准补全列表使用网页组件绘制，操作仍由 Neovim 处理。可用 `:set wildoptions=pum wildmode=full` 后输入 `:set nu` 再按 Tab 体验补全。自绘浮窗的插件仍使用网格显示。
 - Nerd Font 需安装在**浏览器所在设备**。启动选项和字体偏好保存在当前浏览器，文件内容不写入浏览器存储。
 - **断开 ≠ 退出。** 每个条目为每位所有者保留一个进程，重新打开会恢复未保存的 buffer、窗口和撤销历史。同一编辑器只允许一个活动视图，新连接接管后旧视图断开。若需要两个独立实例，请创建两个条目。
@@ -51,6 +52,7 @@ npm run test:session # 深色会话分栏、尺寸和切换标签回归测试
 | `src/protocol.ts` | 浏览器消息类型、输入边界 |
 | `web.tsx`、`editor.module.css` | 启动面板、重连、尺寸与偏好 |
 | `src/overlays.tsx`、`src/overlay-state.ts` | 命令行、UTF-8 光标和补全列表 |
+| `src/status-bridge.ts`、`src/status.ts`、`src/statusline.tsx` | 当前窗口元数据、模式和响应式状态栏 |
 | `src/theme.ts` | Pi 主题令牌和网格高亮映射 |
 | `src/renderer.ts`、`src/input.ts` | Canvas 增量绘制、键盘、输入法与鼠标 |
 

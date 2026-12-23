@@ -141,3 +141,47 @@ test(
     );
   },
 );
+
+test(
+  "native statusline follows the active window and restores Vim options",
+  { skip, timeout: 15000 },
+  async (t) => {
+    const engine = new Engine(options, () => {});
+    t.after(() => engine.dispose());
+    let latest: import("../src/status.ts").EditorStatus | undefined;
+    const ui = screen();
+    await engine.attach(88, 20, ui.redraw, (state) => {
+      latest = state;
+    });
+    const keys = (keys: string) => engine.input({ type: "keys", keys });
+    keys(
+      ":set noswapfile laststatus=3 showmode ruler | call setline(1, 'ready')<CR>",
+    );
+    await t.waitFor(() =>
+      assert.ok(ui.lines.some((line) => line.includes("ready"))),
+    );
+    engine.input({ type: "statusline", enabled: true });
+    await t.waitFor(() => assert.equal(latest?.mode, "n"));
+    keys("ihello<CR>test<Esc>ggVj");
+    await t.waitFor(() => assert.equal(latest?.selected, 2));
+    assert.equal(latest?.modified, true);
+    assert.equal(latest?.total, 2);
+    keys("<Esc>:new | set noswapfile | file other.lua<CR>");
+    await t.waitFor(() => assert.equal(latest?.name, "other.lua"));
+    assert.equal(latest?.modified, false);
+    keys(
+      ":lua vim.diagnostic.set(vim.api.nvim_create_namespace('test'),0,{{lnum=0,col=0,severity=1,message='test'}})<CR>",
+    );
+    await t.waitFor(() => assert.equal(latest?.errors, 1));
+    engine.input({ type: "statusline", enabled: false });
+    keys(
+      ":call setline(1, printf('restored:%d-%d-%d', &laststatus, &showmode, &ruler))<CR>",
+    );
+    await t.waitFor(() =>
+      assert.ok(
+        ui.lines.some((line) => line.includes("restored:3-1-1")),
+        ui.lines.slice(-8).join("|"),
+      ),
+    );
+  },
+);

@@ -175,3 +175,23 @@
 .settings output {
   font-variant-numeric: tabular-nums;
 }
+.editor[data-statusline="true"] {
+  --nvim-bar: 28px;
+}
+.editor[data-statusline="true"] .screen {
+  bottom: var(--nvim-bar);
+}
+.editor[data-statusline="true"] .trigger {
+  bottom: 2px;
+  right: 3px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  opacity: 1;
+  color: var(--semantic-color-text-secondary);
+  background: transparent;
+}
+.editor[data-statusline="true"] .trigger:hover {
+  background: var(--semantic-color-background-fill-ghost-neutral-hover);
+  color: var(--semantic-color-text-primary);
+}

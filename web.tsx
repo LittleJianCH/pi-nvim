@@ -1,3 +1,5 @@
+import { Statusline } from "./src/statusline.tsx";
+import type { EditorStatus } from "./src/status.ts";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
   CodeIcon,
@@ -39,7 +41,13 @@ function Page(props: Props) {
   return <Workbench key={props.thing} {...props} />;
 }
 const defaults = { cwd: "~", binary: "nvim", clean: false };
-const initialFont = { family: "", size: 14, height: 21, adaptive: true };
+const initialFont = {
+  family: "",
+  size: 14,
+  height: 21,
+  nativeBar: true,
+  adaptive: true,
+};
 function load<T>(key: string, initial: T): T {
   try {
     return { ...initial, ...JSON.parse(localStorage.getItem(key) ?? "{}") };
@@ -56,6 +64,7 @@ function Workbench({ held, thing }: Props) {
   const [font, setFont] = useState(() => load("jian.nvim.font", initialFont));
   const [overlays, setOverlays] = useState(() => new OverlayState());
   const [cell, setCell] = useState({ cellWidth: 8, cellHeight: 21 });
+  const [metadata, setMetadata] = useState<EditorStatus>();
   const [settings, setSettings] = useState(false);
   const [status, setStatus] = useState("");
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
@@ -115,6 +124,7 @@ function Workbench({ held, thing }: Props) {
       text.style.left = `var(--nvim-ime-x, ${x}px)`;
       text.style.top = `var(--nvim-ime-y, ${y}px)`;
     });
+    let nativeBar: boolean | undefined;
     let lines = 0,
       columns = 0;
     let palette: Parameters<Renderer["setPalette"]>[0];
@@ -138,7 +148,14 @@ function Workbench({ held, thing }: Props) {
       lines = rows;
       send({ type: "resize", cols, rows });
     }
+    function syncBar() {
+      if (!ready || nativeBar === current.current.font.nativeBar) return;
+      nativeBar = current.current.font.nativeBar;
+      setMetadata(undefined);
+      send({ type: "statusline", enabled: nativeBar });
+    }
     refresh.current = () => {
+      syncBar();
       const f = current.current.font;
       const family = f.family.trim() || getComputedStyle(el).fontFamily;
       renderer.configure(family, f.size, Math.max(f.size, f.height));
@@ -185,10 +202,13 @@ function Workbench({ held, thing }: Props) {
           renderer.redraw(msg.events);
           overlay.redraw(msg.events);
         }
+        if (msg.type === "statusline" && nativeBar) setMetadata(msg.value);
         if (msg.type === "end") finish(msg.reason);
         if (msg.type === "ready") {
           lines = columns = 0;
           ready = true;
+          nativeBar = undefined;
+          syncBar();
           resume = true;
           retries = 0;
           setStatus("");
@@ -241,6 +261,7 @@ function Workbench({ held, thing }: Props) {
   return (
     <section
       data-nvim-editor=""
+      data-statusline={!!(target && font.nativeBar && metadata)}
       data-ready={!!target && !status}
       data-main-foot={target ? "" : undefined}
       className={styles.editor}
@@ -304,6 +325,7 @@ function Workbench({ held, thing }: Props) {
               spellCheck={false}
             />
           </div>
+          {font.nativeBar && metadata && <Statusline value={metadata} />}
           {status && <output className={styles.status}>{status}</output>}
           <button
             aria-label={t("settings")}
@@ -326,6 +348,16 @@ function Workbench({ held, thing }: Props) {
             >
               <strong>{t("settings")}</strong>
               <small title={options.cwd}>{options.cwd}</small>
+              <label>
+                {t("nativeBar")}
+                <input
+                  type="checkbox"
+                  checked={font.nativeBar}
+                  onChange={(e) =>
+                    setFont({ ...font, nativeBar: e.target.checked })
+                  }
+                />
+              </label>
               <label>
                 {t("adaptive")}
                 <input
