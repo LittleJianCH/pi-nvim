@@ -1,6 +1,6 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { decodeMultiStream, encode } from '@msgpack/msgpack';
-import type { Options, Request } from './protocol.ts';
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { decodeMultiStream, encode } from "@msgpack/msgpack";
+import type { Options, Request } from "./protocol.ts";
 
 type Redraw = (events: unknown[]) => void;
 type Pending = {
@@ -19,32 +19,41 @@ export class Engine {
   private pending?: Pending;
   private stopped?: Error;
 
-  constructor({ cwd, binary, clean }: Options, onExit: (reason: string) => void) {
+  constructor(
+    { cwd, binary, clean }: Options,
+    onExit: (reason: string) => void,
+  ) {
     this.onExit = onExit;
-    const args = clean ? ['--clean', '-i', 'NONE', '--embed'] : ['--embed'];
-    const child = spawn(binary, args, { cwd, stdio: 'pipe' });
+    const args = clean ? ["--clean", "-i", "NONE", "--embed"] : ["--embed"];
+    const child = spawn(binary, args, { cwd, stdio: "pipe" });
     this.child = child;
     const fail = (error: Error) => this.stop(error.message);
-    child.on('error', fail);
-    child.stdin.on('error', fail);
-    child.stderr.on('error', fail);
-    let stderr = '';
-    child.stderr.setEncoding('utf8').on('data', (text: string) => {
+    child.on("error", fail);
+    child.stdin.on("error", fail);
+    child.stderr.on("error", fail);
+    let stderr = "";
+    child.stderr.setEncoding("utf8").on("data", (text: string) => {
       stderr = (stderr + text).slice(-1024);
     });
-    child.once('exit', (code, signal) => {
-      const detail = code === 0 ? '' : stderr.trim();
-      this.stop(`Neovim exited (${signal ?? code})${detail ? `: ${detail}` : ''}`);
+    child.once("exit", (code, signal) => {
+      const detail = code === 0 ? "" : stderr.trim();
+      this.stop(
+        `Neovim exited (${signal ?? code})${detail ? `: ${detail}` : ""}`,
+      );
     });
     void this.read().catch(fail);
   }
 
   async attach(cols: number, rows: number, redraw: Redraw): Promise<void> {
-    if (this.redraw) throw new Error('Neovim UI already attached');
+    if (this.redraw) throw new Error("Neovim UI already attached");
     // The initial grid and highlights can arrive before the RPC response.
     this.redraw = redraw;
     try {
-      await this.request('nvim_ui_attach', [cols, rows, { rgb: true, ext_linegrid: true }]);
+      await this.request("nvim_ui_attach", [
+        cols,
+        rows,
+        { rgb: true, ext_linegrid: true },
+      ]);
     } catch (error) {
       this.redraw = undefined;
       throw error;
@@ -55,33 +64,33 @@ export class Engine {
     if (!this.redraw) return;
     this.redraw = undefined;
     // Await the response as a barrier before installing a new redraw sink.
-    await this.request('nvim_ui_detach', []);
+    await this.request("nvim_ui_detach", []);
   }
 
   input(msg: Request): void {
     if (!this.redraw) return;
     switch (msg.type) {
-      case 'keys':
-        this.send([2, 'nvim_input', [msg.keys]]);
+      case "keys":
+        this.send([2, "nvim_input", [msg.keys]]);
         break;
-      case 'paste':
-        this.send([2, 'nvim_paste', [msg.text, true, -1]]);
+      case "paste":
+        this.send([2, "nvim_paste", [msg.text, true, -1]]);
         break;
-      case 'mouse':
+      case "mouse":
         this.send([
           2,
-          'nvim_input_mouse',
+          "nvim_input_mouse",
           [msg.button, msg.action, msg.modifier, 0, msg.row, msg.col],
         ]);
         break;
-      case 'resize':
-        this.send([2, 'nvim_ui_try_resize', [msg.cols, msg.rows]]);
+      case "resize":
+        this.send([2, "nvim_ui_try_resize", [msg.cols, msg.rows]]);
         break;
     }
   }
 
   dispose(): void {
-    this.stop('Neovim disposed', false);
+    this.stop("Neovim disposed", false);
   }
 
   private send(message: unknown[]): void {
@@ -93,7 +102,8 @@ export class Engine {
   private request(method: string, args: unknown[]): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.stopped) return reject(this.stopped);
-      if (this.pending) return reject(new Error('Neovim UI request already in progress'));
+      if (this.pending)
+        return reject(new Error("Neovim UI request already in progress"));
       const id = ++this.nextId;
       const timer = setTimeout(() => this.stop(`${method} timed out`), 15_000);
       this.pending = { id, resolve, reject, timer };
@@ -106,7 +116,7 @@ export class Engine {
       if (this.stopped) return;
       if (!Array.isArray(message)) continue;
       const [type, id, value] = message;
-      if (type === 2 && id === 'redraw' && Array.isArray(value)) {
+      if (type === 2 && id === "redraw" && Array.isArray(value)) {
         this.redraw?.(value);
       } else if (type === 1 && this.pending && id === this.pending.id) {
         const pending = this.pending;
@@ -116,7 +126,7 @@ export class Engine {
         else pending.reject(new Error(String(value)));
       } else if (type === 0) {
         // Don't leave a plugin blocked in rpcrequest() on the UI channel.
-        this.send([1, id, 'Unsupported UI request', null]);
+        this.send([1, id, "Unsupported UI request", null]);
       }
     }
   }
@@ -132,10 +142,10 @@ export class Engine {
     }
     const child = this.child;
     if (child.pid && child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGTERM');
-      const timer = setTimeout(() => child.kill('SIGKILL'), 2000);
+      child.kill("SIGTERM");
+      const timer = setTimeout(() => child.kill("SIGKILL"), 2000);
       timer.unref();
-      child.once('exit', () => clearTimeout(timer));
+      child.once("exit", () => clearTimeout(timer));
     }
     if (notify) this.onExit(reason);
   }

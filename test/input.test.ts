@@ -1,13 +1,18 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { bindInput } from '../src/input.ts';
-import type { Input } from '../src/protocol.ts';
+import assert from "node:assert/strict";
+import test from "node:test";
+import { bindInput } from "../src/input.ts";
+import type { Input } from "../src/protocol.ts";
 
 function fixture() {
   const messages: Input[] = [];
   let captured: number | undefined;
   const host = Object.assign(new EventTarget(), {
-    getBoundingClientRect: () => ({ left: 10, top: 20, width: 200, height: 100 }),
+    getBoundingClientRect: () => ({
+      left: 10,
+      top: 20,
+      width: 200,
+      height: 100,
+    }),
     setPointerCapture: (id: number) => {
       captured = id;
     },
@@ -17,7 +22,7 @@ function fixture() {
     },
   });
   const area = Object.assign(new EventTarget(), {
-    value: '',
+    value: "",
     focused: false,
     focus() {
       this.focused = true;
@@ -51,84 +56,114 @@ function fixture() {
   return { messages, area, host, emit, dispose };
 }
 
-test('Vim shortcuts and literal text use distinct paths', () => {
+test("Vim shortcuts and literal text use distinct paths", () => {
   const { messages, area, emit } = fixture();
-  assert.ok(emit('keydown', { key: 'Escape' }));
-  emit('keydown', { key: 'ArrowUp', shiftKey: true });
-  emit('keydown', { key: 'w', ctrlKey: true });
-  emit('keydown', { key: 'v', ctrlKey: true });
-  emit('keydown', { key: 'x', altKey: true });
-  assert.equal(emit('keydown', { key: 'Dead' }), false);
-  assert.equal(emit('keydown', { key: 'é' }), false);
-  area.value = 'é<Esc>👋';
-  emit('input', { inputType: 'insertText' });
-  assert.equal(area.value, '');
+  assert.ok(emit("keydown", { key: "Escape" }));
+  emit("keydown", { key: "ArrowUp", shiftKey: true });
+  emit("keydown", { key: "w", ctrlKey: true });
+  emit("keydown", { key: "v", ctrlKey: true });
+  emit("keydown", { key: "x", altKey: true });
+  assert.equal(emit("keydown", { key: "Dead" }), false);
+  assert.equal(emit("keydown", { key: "é" }), false);
+  area.value = "é<Esc>👋";
+  emit("input", { inputType: "insertText" });
+  assert.equal(area.value, "");
   assert.deepEqual(
     messages,
-    ['<Esc>', '<S-Up>', '<C-w>', '<C-v>', '<A-x>', 'é<lt>Esc>👋'].map((keys) => ({ type: 'keys', keys })),
+    ["<Esc>", "<S-Up>", "<C-w>", "<C-v>", "<A-x>", "é<lt>Esc>👋"].map(
+      (keys) => ({ type: "keys", keys }),
+    ),
   );
 });
 
-test('IME preedit and candidate selection stay local; only the commit reaches Vim', () => {
+test("IME preedit and candidate selection stay local; only the commit reaches Vim", () => {
   const { messages, area, emit } = fixture();
-  emit('keydown', { key: 'Enter', keyCode: 229 });
-  emit('compositionstart');
-  area.value = 'ni';
-  emit('input', { isComposing: true });
-  assert.equal(area.value, 'ni');
-  assert.equal(emit('keydown', { key: 'Enter' }), false);
-  emit('compositionend', { data: '你<' });
-  area.value = '你<';
-  emit('input', { inputType: 'insertFromComposition' });
-  emit('compositionstart');
-  emit('compositionend', { data: '' });
-  assert.deepEqual(messages, [{ type: 'keys', keys: '你<lt>' }]);
-  assert.equal(area.value, '');
+  emit("keydown", { key: "Enter", keyCode: 229 });
+  emit("compositionstart");
+  area.value = "ni";
+  emit("input", { isComposing: true });
+  assert.equal(area.value, "ni");
+  assert.equal(emit("keydown", { key: "Enter" }), false);
+  emit("compositionend", { data: "你<" });
+  area.value = "你<";
+  emit("input", { inputType: "insertFromComposition" });
+  emit("compositionstart");
+  emit("compositionend", { data: "" });
+  assert.deepEqual(messages, [{ type: "keys", keys: "你<lt>" }]);
+  assert.equal(area.value, "");
 });
 
-test('native clipboard paste sends literal multiline data', () => {
+test("native clipboard paste sends literal multiline data", () => {
   const { emit, messages } = fixture();
-  assert.equal(emit('keydown', { key: 'v', metaKey: true }), false);
-  assert.equal(emit('keydown', { key: 'V', shiftKey: true, ctrlKey: true }), false);
-  const text = '<Esc>\r\n世界';
-  assert.ok(
-    emit('paste', { clipboardData: { getData: (mime: string) => (mime === 'text/plain' ? text : '') } }),
+  assert.equal(emit("keydown", { key: "v", metaKey: true }), false);
+  assert.equal(
+    emit("keydown", { key: "V", shiftKey: true, ctrlKey: true }),
+    false,
   );
-  assert.deepEqual(messages, [{ type: 'paste', text }]);
+  const text = "<Esc>\r\n世界";
+  assert.ok(
+    emit("paste", {
+      clipboardData: {
+        getData: (mime: string) => (mime === "text/plain" ? text : ""),
+      },
+    }),
+  );
+  assert.deepEqual(messages, [{ type: "paste", text }]);
 });
 
-test('drag captures the active pointer, deduplicates cells and clamps outside release', () => {
+test("drag captures the active pointer, deduplicates cells and clamps outside release", () => {
   const { emit, area, host, messages } = fixture();
-  assert.ok(emit('pointerdown', { ctrlKey: true }));
+  assert.ok(emit("pointerdown", { ctrlKey: true }));
   assert.ok(area.focused && host.hasPointerCapture(1));
-  emit('pointermove', { clientX: 36 });
-  emit('pointermove', { pointerId: 2, clientX: 100 });
-  emit('pointermove', { clientX: 40 });
-  emit('pointerup', { clientX: 0, clientY: 200 });
-  emit('lostpointercapture');
+  emit("pointermove", { clientX: 36 });
+  emit("pointermove", { pointerId: 2, clientX: 100 });
+  emit("pointermove", { clientX: 40 });
+  emit("pointerup", { clientX: 0, clientY: 200 });
+  emit("lostpointercapture");
   assert.deepEqual(messages, [
-    { type: 'mouse', button: 'left', action: 'press', modifier: 'C-', row: 1, col: 2 },
-    { type: 'mouse', button: 'left', action: 'drag', modifier: '', row: 1, col: 3 },
-    { type: 'mouse', button: 'left', action: 'release', modifier: '', row: 4, col: 0 },
+    {
+      type: "mouse",
+      button: "left",
+      action: "press",
+      modifier: "C-",
+      row: 1,
+      col: 2,
+    },
+    {
+      type: "mouse",
+      button: "left",
+      action: "drag",
+      modifier: "",
+      row: 1,
+      col: 3,
+    },
+    {
+      type: "mouse",
+      button: "left",
+      action: "release",
+      modifier: "",
+      row: 4,
+      col: 0,
+    },
   ]);
 });
 
-test('wheel accumulates pixels, respects line units, and disposal removes listeners', () => {
+test("wheel accumulates pixels, respects line units, and disposal removes listeners", () => {
   const { emit, messages, dispose } = fixture();
-  assert.ok(emit('wheel', { deltaY: 45 }));
+  assert.ok(emit("wheel", { deltaY: 45 }));
   assert.equal(messages.length, 0);
-  emit('wheel', { deltaY: 15 });
-  emit('wheel', { deltaMode: 1, deltaX: -6 });
+  emit("wheel", { deltaY: 15 });
+  emit("wheel", { deltaMode: 1, deltaX: -6 });
   dispose();
-  assert.equal(emit('wheel', { deltaY: 120 }), false);
-  assert.equal(emit('keydown', { key: 'Escape' }), false);
+  assert.equal(emit("wheel", { deltaY: 120 }), false);
+  assert.equal(emit("keydown", { key: "Escape" }), false);
   assert.deepEqual(
     messages,
-    ['down', 'left'].map((action) => ({
-      type: 'mouse',
-      button: 'wheel',
+    ["down", "left"].map((action) => ({
+      type: "mouse",
+      button: "wheel",
       action,
-      modifier: '',
+      modifier: "",
       row: 1,
       col: 2,
     })),

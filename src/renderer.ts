@@ -14,16 +14,18 @@ interface Highlight {
 }
 
 interface Mode {
-  cursor_shape?: 'block' | 'vertical' | 'horizontal';
+  cursor_shape?: "block" | "vertical" | "horizontal";
   cell_percentage?: number;
   attr_id?: number;
 }
 
 type Cell = readonly [text: string, highlight: number];
-const blank: Cell = [' ', 0];
+const blank: Cell = [" ", 0];
 
 function color(rgb: number | undefined, fallback: string): string {
-  return rgb == null || rgb < 0 ? fallback : `#${rgb.toString(16).padStart(6, '0')}`;
+  return rgb == null || rgb < 0
+    ? fallback
+    : `#${rgb.toString(16).padStart(6, "0")}`;
 }
 
 /** Neovim ext_linegrid, with windows composed by Neovim (no ext_multigrid). */
@@ -32,15 +34,15 @@ export class Renderer {
   cellHeight = 1;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly onCursor: (x: number, y: number) => void;
-  private font = '';
+  private font = "";
   private baseline = 0;
   private columns = 0;
   private rows: Cell[][] = [];
   private dirty = new Set<number>();
   private highlights = new Map<number, Highlight>();
-  private fg = '#ffffff';
-  private bg = '#000000';
-  private sp = '';
+  private fg = "#ffffff";
+  private bg = "#000000";
+  private sp = "";
   private cursorRow = -1;
   private cursorCol = 0;
   private modes: Mode[] = [];
@@ -50,27 +52,32 @@ export class Renderer {
   private pending = false;
   private density?: MediaQueryList;
 
-  constructor(canvas: HTMLCanvasElement, onCursor: (x: number, y: number) => void) {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D context unavailable');
+  constructor(
+    canvas: HTMLCanvasElement,
+    onCursor: (x: number, y: number) => void,
+  ) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas 2D context unavailable");
     this.ctx = ctx;
     this.onCursor = onCursor;
-    this.configure('monospace', 14, 20);
+    this.configure("monospace", 14, 20);
     this.watchDensity();
   }
 
   private watchDensity = () => {
-    this.density?.removeEventListener('change', this.watchDensity);
+    this.density?.removeEventListener("change", this.watchDensity);
     const view = this.ctx.canvas.ownerDocument?.defaultView;
-    this.density = view?.matchMedia?.(`(resolution: ${view.devicePixelRatio}dppx)`);
-    this.density?.addEventListener('change', this.watchDensity);
+    this.density = view?.matchMedia?.(
+      `(resolution: ${view.devicePixelRatio}dppx)`,
+    );
+    this.density?.addEventListener("change", this.watchDensity);
     this.invalidate();
   };
 
   configure(fontFamily: string, fontSize: number, lineHeight: number): void {
     this.font = `${fontSize}px ${fontFamily}, monospace`;
     this.ctx.font = this.font;
-    const m = this.ctx.measureText('M');
+    const m = this.ctx.measureText("M");
     this.cellWidth = Math.max(1, Math.round(m.width));
     this.cellHeight = Math.max(1, Math.round(lineHeight));
     const ascent = m.fontBoundingBoxAscent ?? fontSize * 0.8;
@@ -81,7 +88,7 @@ export class Renderer {
 
   dispose(): void {
     this.disposed = true;
-    this.density?.removeEventListener('change', this.watchDensity);
+    this.density?.removeEventListener("change", this.watchDensity);
     this.rows = [];
     this.highlights.clear();
     this.dirty.clear();
@@ -102,7 +109,7 @@ export class Renderer {
     for (const event of events) {
       if (!Array.isArray(event)) continue;
       const [name, ...calls] = event;
-      if (name === 'flush') {
+      if (name === "flush") {
         this.pending = false;
         this.flush();
         continue;
@@ -111,9 +118,10 @@ export class Renderer {
         if (!Array.isArray(args)) continue;
         this.pending = true;
         const [a, b, c, d, e, f, g] = args;
-        if (typeof name === 'string' && name.startsWith('grid_') && a !== 1) continue;
+        if (typeof name === "string" && name.startsWith("grid_") && a !== 1)
+          continue;
         switch (name) {
-          case 'grid_resize':
+          case "grid_resize":
             this.columns = b;
             this.rows = Array.from({ length: c }, (_, y) =>
               Array.from({ length: b }, (_, x) => this.rows[y]?.[x] ?? blank),
@@ -121,11 +129,11 @@ export class Renderer {
             this.dirty.clear();
             this.markAll();
             break;
-          case 'grid_clear':
+          case "grid_clear":
             for (const row of this.rows) row.fill(blank);
             this.markAll();
             break;
-          case 'grid_line': {
+          case "grid_line": {
             const row = this.rows[b];
             if (!row) break;
             let col = c;
@@ -138,36 +146,36 @@ export class Renderer {
             this.dirty.add(b);
             break;
           }
-          case 'grid_scroll':
+          case "grid_scroll":
             this.scroll(b, c, d, e, f, g ?? 0);
             break;
-          case 'default_colors_set':
-            this.fg = color(a, '#ffffff');
-            this.bg = color(b, '#000000');
-            this.sp = color(c, '');
+          case "default_colors_set":
+            this.fg = color(a, "#ffffff");
+            this.bg = color(b, "#000000");
+            this.sp = color(c, "");
             this.markAll();
             break;
-          case 'hl_attr_define':
+          case "hl_attr_define":
             if (this.highlights.has(a)) this.markAll();
             this.highlights.set(a, b);
             break;
-          case 'grid_cursor_goto':
+          case "grid_cursor_goto":
             this.dirty.add(this.cursorRow);
             this.cursorRow = b;
             this.cursorCol = c;
             this.dirty.add(b);
             break;
-          case 'mode_info_set':
+          case "mode_info_set":
             this.modes = a ? b : [];
             this.dirty.add(this.cursorRow);
             break;
-          case 'mode_change':
+          case "mode_change":
             this.mode = b;
             this.dirty.add(this.cursorRow);
             break;
-          case 'busy_start':
-          case 'busy_stop':
-            this.busy = name === 'busy_start';
+          case "busy_start":
+          case "busy_stop":
+            this.busy = name === "busy_start";
             this.dirty.add(this.cursorRow);
             break;
         }
@@ -187,10 +195,14 @@ export class Renderer {
     for (let i = 0; i < bottom - top; i++) {
       const y = dy < 0 ? bottom - 1 - i : top + i;
       const target = this.rows[y]!;
-      const source = y + dy >= top && y + dy < bottom ? this.rows[y + dy] : undefined;
+      const source =
+        y + dy >= top && y + dy < bottom ? this.rows[y + dy] : undefined;
       for (let j = 0; j < right - left; j++) {
         const x = dx < 0 ? right - 1 - j : left + j;
-        target[x] = x + dx >= left && x + dx < right ? (source?.[x + dx] ?? blank) : blank;
+        target[x] =
+          x + dx >= left && x + dx < right
+            ? (source?.[x + dx] ?? blank)
+            : blank;
       }
       this.dirty.add(y);
     }
@@ -224,7 +236,8 @@ export class Renderer {
       if (row) this.paintRow(row, y * h, y === this.cursorRow && !this.busy);
     }
     this.dirty.clear();
-    if (this.rows[this.cursorRow]) this.onCursor(this.cursorCol * w, this.cursorRow * h);
+    if (this.rows[this.cursorRow])
+      this.onCursor(this.cursorCol * w, this.cursorRow * h);
   }
 
   private style(id: number) {
@@ -259,38 +272,54 @@ export class Renderer {
     for (let i = 0; i < row.length; i++) {
       const [text, id] = row[i]!;
       if (!text) continue; // empty string is the second half of a wide character
-      const width = row[i + 1]?.[0] === '' ? w * 2 : w;
+      const width = row[i + 1]?.[0] === "" ? w * 2 : w;
       const x = i * w;
       if (currentId !== id) {
         currentId = id;
         current = this.style(id);
-        ctx.font = `${current.attr.italic ? 'italic ' : ''}${current.attr.bold ? 'bold ' : ''}${this.font}`;
+        ctx.font = `${current.attr.italic ? "italic " : ""}${current.attr.bold ? "bold " : ""}${this.font}`;
         ctx.fillStyle = current.fg;
       }
       const { attr, fg, bg } = current;
-      if (text !== ' ') ctx.fillText(text, x, y + this.baseline, width);
+      if (text !== " ") ctx.fillText(text, x, y + this.baseline, width);
       if (attr.strikethrough) ctx.fillRect(x, y + Math.floor(h / 2), width, 1);
       this.underline(attr, fg, x, y + h - 2, width);
       if (!cursor || this.cursorCol !== i) continue;
       const mode = this.modes[this.mode];
-      const style = mode?.attr_id ? this.style(mode.attr_id) : { bg: fg, fg: bg };
+      const style = mode?.attr_id
+        ? this.style(mode.attr_id)
+        : { bg: fg, fg: bg };
       ctx.fillStyle = style.bg;
-      if (mode?.cursor_shape === 'vertical') {
-        ctx.fillRect(x, y, Math.max(1, Math.round((w * (mode.cell_percentage || 25)) / 100)), h);
-      } else if (mode?.cursor_shape === 'horizontal') {
-        const size = Math.max(1, Math.round((h * (mode.cell_percentage || 20)) / 100));
+      if (mode?.cursor_shape === "vertical") {
+        ctx.fillRect(
+          x,
+          y,
+          Math.max(1, Math.round((w * (mode.cell_percentage || 25)) / 100)),
+          h,
+        );
+      } else if (mode?.cursor_shape === "horizontal") {
+        const size = Math.max(
+          1,
+          Math.round((h * (mode.cell_percentage || 20)) / 100),
+        );
         ctx.fillRect(x, y + h - size, width, size);
       } else {
         ctx.fillRect(x, y, width, h);
         ctx.fillStyle = style.fg;
-        if (text !== ' ') ctx.fillText(text, x, y + this.baseline, width);
+        if (text !== " ") ctx.fillText(text, x, y + this.baseline, width);
       }
       ctx.fillStyle = fg;
     }
     ctx.restore();
   }
 
-  private underline(attr: Highlight, fg: string, x: number, y: number, width: number): void {
+  private underline(
+    attr: Highlight,
+    fg: string,
+    x: number,
+    y: number,
+    width: number,
+  ): void {
     if (!(
       attr.underline ||
       attr.undercurl ||
@@ -302,7 +331,8 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.fillStyle = color(attr.special, this.sp || fg);
     if (attr.undercurl) {
-      for (let i = 0; i < width; i++) ctx.fillRect(x + i, y - Math.abs(((x + i) % 4) - 2), 1, 1);
+      for (let i = 0; i < width; i++)
+        ctx.fillRect(x + i, y - Math.abs(((x + i) % 4) - 2), 1, 1);
     } else if (attr.underdotted || attr.underdashed) {
       const step = attr.underdotted ? 1 : 3;
       for (let i = 0; i < width; i += step * 2)

@@ -1,8 +1,8 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { Renderer } from '../src/renderer.ts';
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Renderer } from "../src/renderer.ts";
 
-const flush = ['flush', []];
+const flush = ["flush", []];
 
 function fixture() {
   const view = { devicePixelRatio: 2 };
@@ -18,9 +18,13 @@ function fixture() {
       ownerDocument: { defaultView: view },
       getContext: (): unknown => ctx,
     },
-    font: '',
-    fillStyle: '',
-    measureText: () => ({ width: 8, fontBoundingBoxAscent: 12, fontBoundingBoxDescent: 4 }),
+    font: "",
+    fillStyle: "",
+    measureText: () => ({
+      width: 8,
+      fontBoundingBoxAscent: 12,
+      fontBoundingBoxDescent: 4,
+    }),
     save() {},
     restore() {},
     beginPath() {},
@@ -36,115 +40,139 @@ function fixture() {
       glyphs.push([text, this.fillStyle, this.font, ...args]);
     },
   };
-  const renderer = new Renderer(ctx.canvas as unknown as HTMLCanvasElement, (x, y) =>
-    cursors.push([x, y]),
+  const renderer = new Renderer(
+    ctx.canvas as unknown as HTMLCanvasElement,
+    (x, y) => cursors.push([x, y]),
   );
-  renderer.configure('Menlo', 16, 20);
+  renderer.configure("Menlo", 16, 20);
   const draw = (...events: unknown[]) => renderer.redraw(events);
-  const text = () => glyphs.map(([s]) => s).join('');
-  return { renderer, draw, view, cursors, canvas: ctx.canvas, rects, glyphs, transforms, text };
+  const text = () => glyphs.map(([s]) => s).join("");
+  return {
+    renderer,
+    draw,
+    view,
+    cursors,
+    canvas: ctx.canvas,
+    rects,
+    glyphs,
+    transforms,
+    text,
+  };
 }
 
-test('flush commits grid dimensions and dirty rows only, accounting for device scale', () => {
+test("flush commits grid dimensions and dirty rows only, accounting for device scale", () => {
   const { draw, view, canvas, glyphs, transforms, text, renderer } = fixture();
   draw(
-    ['grid_resize', [1, 4, 2]],
-    ['grid_line', [1, 0, 0, [['a', 0, 2], ['b']]], [1, 1, 0, [['c', 0]]]],
+    ["grid_resize", [1, 4, 2]],
+    ["grid_line", [1, 0, 0, [["a", 0, 2], ["b"]]], [1, 1, 0, [["c", 0]]]],
   );
   assert.equal(canvas.width, 0);
-  assert.equal(text(), '');
+  assert.equal(text(), "");
   draw(flush);
-  assert.deepEqual(canvas.style, { width: '32px', height: '40px' });
+  assert.deepEqual(canvas.style, { width: "32px", height: "40px" });
   assert.deepEqual([canvas.width, canvas.height], [64, 80]);
   assert.deepEqual(transforms.at(-1), [2, 0, 0, 2, 0, 0]);
-  assert.equal(text(), 'aabc');
+  assert.equal(text(), "aabc");
   glyphs.length = 0;
-  draw(['grid_line', [1, 1, 1, [['d', 0]]]], flush, flush);
-  assert.equal(text(), 'cd');
+  draw(["grid_line", [1, 1, 1, [["d", 0]]]], flush, flush);
+  assert.equal(text(), "cd");
   glyphs.length = 0;
   view.devicePixelRatio = 1.25;
   draw(flush);
   assert.equal(canvas.height, 50);
-  assert.equal(text(), 'aabcd');
+  assert.equal(text(), "aabcd");
   renderer.dispose();
-  draw(['grid_resize', [1, 1, 1]], flush);
+  draw(["grid_resize", [1, 1, 1]], flush);
   assert.equal(canvas.height, 50);
 });
 
-test('partial scroll preserves surrounding cells, handles overlaps, and clears exposed cells', () => {
+test("partial scroll preserves surrounding cells, handles overlaps, and clears exposed cells", () => {
   const { draw, text, glyphs } = fixture();
   draw(
-    ['grid_resize', [1, 3, 3]],
-    ['grid_line', ...['a', 'b', 'c'].map((s, y) => [1, y, 0, [[s, 0, 3]]])],
-    ['grid_scroll', [1, 0, 3, 1, 2, -1, 0]],
+    ["grid_resize", [1, 3, 3]],
+    ["grid_line", ...["a", "b", "c"].map((s, y) => [1, y, 0, [[s, 0, 3]]])],
+    ["grid_scroll", [1, 0, 3, 1, 2, -1, 0]],
     flush,
   );
-  assert.equal(text(), 'aababcbc');
+  assert.equal(text(), "aababcbc");
   glyphs.length = 0;
-  draw(['grid_scroll', [1, 0, 3, 1, 2, 1, 0]], flush);
-  assert.equal(text(), 'aaabbbcc');
+  draw(["grid_scroll", [1, 0, 3, 1, 2, 1, 0]], flush);
+  assert.equal(text(), "aaabbbcc");
   glyphs.length = 0;
-  draw(['grid_scroll', [1, 0, 3, 0, 3, 0, -1]], ['grid_resize', [1, 2, 3]], flush);
-  assert.equal(text(), 'abc');
+  draw(
+    ["grid_scroll", [1, 0, 3, 0, 3, 0, -1]],
+    ["grid_resize", [1, 2, 3]],
+    flush,
+  );
+  assert.equal(text(), "abc");
   glyphs.length = 0;
-  draw(['grid_clear', [1]], flush);
-  assert.equal(text(), '');
+  draw(["grid_clear", [1]], flush);
+  assert.equal(text(), "");
 });
 
-test('wide and combined glyphs use protocol widths and inherited RGB attributes', () => {
+test("wide and combined glyphs use protocol widths and inherited RGB attributes", () => {
   const { draw, glyphs, rects } = fixture();
   draw(
-    ['default_colors_set', [0x123456, 0, 0xff]],
+    ["default_colors_set", [0x123456, 0, 0xff]],
     [
-      'hl_attr_define',
-      [9, { background: 0xabcdef, reverse: true, bold: true, italic: true, underline: true }],
+      "hl_attr_define",
+      [
+        9,
+        {
+          background: 0xabcdef,
+          reverse: true,
+          bold: true,
+          italic: true,
+          underline: true,
+        },
+      ],
     ],
-    ['grid_resize', [1, 4, 1]],
-    ['grid_line', [1, 0, 0, [['界', 9], [''], ['e\u0301'], ['!', 0]]]],
+    ["grid_resize", [1, 4, 1]],
+    ["grid_line", [1, 0, 0, [["界", 9], [""], ["e\u0301"], ["!", 0]]]],
     flush,
   );
   assert.deepEqual(glyphs, [
-    ['界', '#abcdef', 'italic bold 16px Menlo, monospace', 0, 14, 16],
-    ['e\u0301', '#abcdef', 'italic bold 16px Menlo, monospace', 16, 14, 8],
-    ['!', '#123456', '16px Menlo, monospace', 24, 14, 8],
+    ["界", "#abcdef", "italic bold 16px Menlo, monospace", 0, 14, 16],
+    ["e\u0301", "#abcdef", "italic bold 16px Menlo, monospace", 16, 14, 8],
+    ["!", "#123456", "16px Menlo, monospace", 24, 14, 8],
   ]);
-  assert.deepEqual(rects[1], ['#123456', 0, 0, 24, 20]);
-  assert.deepEqual(rects[2], ['#0000ff', 0, 18, 16, 1]);
+  assert.deepEqual(rects[1], ["#123456", 0, 0, 24, 20]);
+  assert.deepEqual(rects[2], ["#0000ff", 0, 18, 16, 1]);
 });
 
-test('cursor uses CSS coordinates, mode shapes, explicit colors and busy visibility', () => {
+test("cursor uses CSS coordinates, mode shapes, explicit colors and busy visibility", () => {
   const { draw, cursors, rects, glyphs } = fixture();
   draw(
-    ['grid_resize', [1, 4, 2]],
+    ["grid_resize", [1, 4, 2]],
     [
-      'mode_info_set',
+      "mode_info_set",
       [
         true,
         [
-          { cursor_shape: 'block' },
-          { cursor_shape: 'vertical', cell_percentage: 25, attr_id: 2 },
-          { cursor_shape: 'horizontal', cell_percentage: 30 },
+          { cursor_shape: "block" },
+          { cursor_shape: "vertical", cell_percentage: 25, attr_id: 2 },
+          { cursor_shape: "horizontal", cell_percentage: 30 },
         ],
       ],
     ],
-    ['hl_attr_define', [2, { background: 0xaaff00 }]],
-    ['grid_line', [1, 1, 1, [['字', 0], ['']]]],
-    ['grid_cursor_goto', [1, 1, 1]],
+    ["hl_attr_define", [2, { background: 0xaaff00 }]],
+    ["grid_line", [1, 1, 1, [["字", 0], [""]]]],
+    ["grid_cursor_goto", [1, 1, 1]],
     flush,
   );
   assert.deepEqual(cursors, [[8, 20]]);
-  assert.deepEqual(rects.at(-1), ['#ffffff', 8, 20, 16, 20]);
-  assert.equal(glyphs.at(-1)?.[1], '#000000');
-  draw(['mode_change', ['insert', 1]], flush);
-  assert.deepEqual(rects.at(-1), ['#aaff00', 8, 20, 2, 20]);
-  draw(['mode_change', ['replace', 2]], flush);
-  assert.deepEqual(rects.at(-1), ['#ffffff', 8, 34, 16, 6]);
+  assert.deepEqual(rects.at(-1), ["#ffffff", 8, 20, 16, 20]);
+  assert.equal(glyphs.at(-1)?.[1], "#000000");
+  draw(["mode_change", ["insert", 1]], flush);
+  assert.deepEqual(rects.at(-1), ["#aaff00", 8, 20, 2, 20]);
+  draw(["mode_change", ["replace", 2]], flush);
+  assert.deepEqual(rects.at(-1), ["#ffffff", 8, 34, 16, 6]);
   rects.length = 0;
-  draw(['grid_cursor_goto', [1, 0, 3]], ['busy_start', []], flush);
+  draw(["grid_cursor_goto", [1, 0, 3]], ["busy_start", []], flush);
   assert.deepEqual(rects, [
-    ['#000000', 0, 20, 32, 20],
-    ['#000000', 0, 0, 32, 20],
+    ["#000000", 0, 20, 32, 20],
+    ["#000000", 0, 0, 32, 20],
   ]);
-  draw(['busy_stop', []], flush);
-  assert.deepEqual(rects.at(-1), ['#ffffff', 24, 14, 8, 6]);
+  draw(["busy_stop", []], flush);
+  assert.deepEqual(rects.at(-1), ["#ffffff", 24, 14, 8, 6]);
 });
