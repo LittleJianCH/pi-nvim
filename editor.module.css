@@ -1,0 +1,106 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 200px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+}
+.launch {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(400px, 90%);
+  margin: auto;
+  overflow: auto;
+  padding: 22px 4px;
+}
+.launch h2,
+.launch p {
+  margin: 0;
+}
+.launch p {
+  opacity: 0.7;
+  line-height: 1.5;
+}
+.editor button,
+.editor input {
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font: inherit;
+}
+.launch input:not([type="checkbox"]) {
+  display: block;
+  box-sizing: border-box;
+  margin-top: 6px;
+  width: 100%;
+  padding: 9px;
+  font-family: monospace;
+}
+.launch output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.editor button {
+  cursor: pointer;
+}
+.editor button:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.launch button {
+  background: #236046;
+  color: white;
+  padding: 10px;
+  font-weight: 600;
+}
+.launch button:hover {
+  background: #194931;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  flex-wrap: wrap;
+}
+.bar span {
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.bar strong {
+  font: 600 12px monospace;
+  letter-spacing: 1px;
+}
+.screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #16191d;
+  cursor: text;
+  touch-action: none;
+  user-select: none;
+}
+.screen canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  max-width: none;
+}
+.screen textarea {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1em;
+  padding: 0;
+  border: none;
+  resize: none;
+  pointer-events: none;
+  overflow: hidden;
+}

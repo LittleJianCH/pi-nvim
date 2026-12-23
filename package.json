@@ -1,31 +1,35 @@
 {
- "name": "jian-nvim",
- "version": "0.1.0",
- "private": true,
- "type": "module",
- "scripts": {
-  "check": "tsc --noEmit",
-  "test": "node --test test/*.test.ts"
- },
- "peerDependencies": {
-  "@earendil-works/pi-roam": "^1.10.0",
-  "react": "^19"
- },
- "dependencies": {
-  "@msgpack/msgpack": "^3.1.2"
- },
- "devDependencies": {
-  "@earendil-works/pi-roam": "1.11.0",
-  "@types/node": "^26",
-  "@types/react": "^19",
-  "playwright-core": "^1.66.1",
-  "prettier": "^3",
-  "typescript": "^7.0.2"
- },
- "exports": {
-  "./contract": "./contract.ts"
- },
- "engines": {
-  "node": ">=26.15.1"
- }
+  "name": "jian-nvim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit && prettier --check \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\" && pi-roam plugin check .",
+    "test": "node --test test/*.test.ts",
+    "test:e2e": "node --test test/roam.e2e.ts",
+    "format": "prettier --write \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\""
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.10.0",
+    "react": "^19"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "^3.1.2"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "1.11.0",
+    "@types/node": "^26",
+    "@types/react": "^19",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "typescript": "^7.0.2"
+  },
+  "exports": {
+    "./contract": "./contract.ts"
+  },
+  "engines": {
+    "node": ">=26.15.1"
+  }
 }
