@@ -1,4 +1,5 @@
 import type { EditorStatus } from "./status.ts";
+export type Sharing = "off" | "read" | "navigate";
 export type Input =
   | { type: "keys"; keys: string }
   | { type: "paste"; text: string }
@@ -16,8 +17,10 @@ export type Request =
   | { type: "resize"; cols: number; rows: number };
 export type Options = { cwd: string; binary: string; clean: boolean };
 export type Frame =
+  | { type: "eligibility"; canShare: boolean }
   | { type: "statusline"; value: EditorStatus }
-  | { type: "ready"; options: Options }
+  | { type: "ready"; options: Options; canShare: boolean }
+  | { type: "sharing"; mode: Sharing; conflict?: boolean }
   | { type: "redraw"; events: unknown[] }
   | { type: "end"; reason: string };
 function within(value: unknown, max: number, min = 0): value is number {
@@ -29,7 +32,9 @@ function within(value: unknown, max: number, min = 0): value is number {
   );
 }
 // A client never selects RPC methods or raw argument arrays.
-export function parse(input: string): Request | null {
+export function parse(
+  input: string,
+): Request | { type: "sharing"; mode: Sharing } | null {
   if (input.length > 1048576) return null;
   let m;
   try {
@@ -38,6 +43,10 @@ export function parse(input: string): Request | null {
     return null;
   }
   switch (m?.type) {
+    case "sharing":
+      if (m.mode === "off" || m.mode === "read" || m.mode === "navigate")
+        return { type: "sharing", mode: m.mode };
+      break;
     case "statusline":
       if (typeof m.enabled === "boolean")
         return { type: "statusline", enabled: m.enabled };

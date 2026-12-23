@@ -1,8 +1,22 @@
-import { admin, method, obj, str, bool } from "@earendil-works/pi-roam/v1";
+import {
+  editor,
+  admin,
+  method,
+  obj,
+  str,
+  bool,
+} from "@earendil-works/pi-roam/v1";
 import { nvim } from "./plugin.ts";
 export const messages = nvim.messages({
   en: {
     title: "Neovim",
+    agent: "Agent bridge",
+    conflict: "Another owner is already sharing this editor.",
+    share: "Share with session agents",
+    navigate: "Allow navigation",
+    notice:
+      "Session agents can read unnamed buffers and ordinary buffers under the starting folder, including unsaved text, selections, diagnostics and diffs. Navigation also allows opening files. Results may appear in chat. Disconnecting ends access.",
+    outside: "Sharing requires a session-local editor and agent permission.",
     use: "Use local editor",
     owner: "Only a signed-in Pi owner can use the local editor.",
     device: "Local editor · This device",
@@ -31,6 +45,13 @@ export const messages = nvim.messages({
   },
   "zh-Hans": {
     title: "Neovim",
+    agent: "Agent 连接",
+    conflict: "另一位所有者正在共享此编辑器。",
+    share: "与本会话的 Agent 共享",
+    navigate: "允许导航",
+    notice:
+      "可读取未命名及启动目录内的普通缓冲区，包括未保存内容、选区、诊断和差异。允许导航后还能打开目录内的文件。结果可能出现在聊天中。断开后授权失效。",
+    outside: "仅限会话内的 Neovim 条目，且 Agent 需有相应权限。",
     use: "使用本地编辑器",
     owner: "只有已登录的 Pi 所有者才能使用本地编辑器。",
     device: "本地编辑器 · 此设备",
@@ -59,7 +80,7 @@ export const messages = nvim.messages({
   },
 });
 export const view = nvim.view("editor");
-export const Editor = nvim.thing("editor", {
+const EditorV1 = nvim.thing("editor", {
   version: 1,
   make: { atLeast: admin },
   methods: {
@@ -77,3 +98,18 @@ export const Editor = nvim.thing("editor", {
     use: { label: messages.message("use"), gives: ["connect"], atLeast: admin },
   },
 });
+
+export const Editor = EditorV1.evolve(
+  (e) =>
+    e
+      .addMethod(
+        "bridge",
+        obj({ request: str({ max: 65536 }) }),
+        obj({ result: str() }),
+      )
+      .addTick("agent", {
+        label: messages.message("agent"),
+        gives: ["bridge"],
+      }),
+  { atLeast: { agent: editor }, for: { agent: "agents" } },
+);

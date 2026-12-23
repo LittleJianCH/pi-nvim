@@ -3,6 +3,9 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import {
   callerKeyOf,
+  until,
+  sessionOf,
+  type WorkspaceId,
   contribute,
   defineFacet,
   forbidden,
@@ -10,10 +13,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
   Http,
+  Gives,
+  WorkspaceKindOf,
   OwnerAccess,
   thingServer,
   type WebSocketHandle,
 } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { invokeShared, type Grant } from "./src/access.ts";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { Editor, messages } from "./contract.ts";
 import { nvim } from "./plugin.ts";
@@ -61,7 +68,18 @@ class Session {
     }
     this.engine.dispose();
   }
-  show(socket: WebSocketHandle) {
+  show(
+    socket: WebSocketHandle,
+    ticket: Ticket,
+    grants: Map<string, Grant>,
+    canShare: () => boolean,
+  ) {
+    const { thing, workspace } = ticket;
+    let own: Grant | undefined;
+    function revoke() {
+      if (own && grants.get(thing) === own) grants.delete(thing);
+      own = undefined;
+    }
     this.socket?.close(4001, "Opened in another view");
     this.socket = socket;
     let ready = false;
@@ -71,6 +89,7 @@ class Session {
         .catch((error) => this.end(String(error)));
     };
     socket.once("close", () => {
+      revoke();
       if (this.socket !== socket) return;
       this.socket = undefined;
       run(() => this.engine.detach());
@@ -97,6 +116,30 @@ class Session {
           socket.close(4002, "Invalid or oversized input");
           return;
         }
+        if (msg.type === "sharing") {
+          revoke();
+          if (msg.mode !== "off" && canShare()) {
+            const other = grants.get(thing);
+            if (other?.active()) {
+              frame(socket, { type: "sharing", mode: "off", conflict: true });
+              return;
+            }
+            own = {
+              workspace,
+              mode: msg.mode,
+              revoke,
+              active: () =>
+                canShare() &&
+                this.socket === socket &&
+                socket.readyState === socket.OPEN,
+              invoke: (request, authorized) =>
+                this.engine.bridge(request, authorized),
+            };
+            grants.set(thing, own);
+          }
+          frame(socket, { type: "sharing", mode: own?.mode ?? "off" });
+          return;
+        }
         this.engine.input(msg);
       },
     );
@@ -115,25 +158,73 @@ class Session {
         },
       );
       ready = true;
-      frame(socket, { type: "ready", options: this.options });
+      frame(socket, {
+        type: "ready",
+        options: this.options,
+        canShare: canShare(),
+      });
     });
   }
 }
 
 type Ticket = {
+  workspace: WorkspaceId;
+  direct: boolean;
   thing: string;
   person: string;
   options: Options;
   resume: boolean;
 };
 export default defineFacet((host) => {
+  const grants = new Map<string, Grant>();
   const sessions = new Map<string, Session>();
   const tickets = new Map<string, Ticket>();
   const key = ({ thing, person }: Ticket) => `${thing}:${person}`;
   thingServer(host, Editor, {
-    implement: ({ thing, caller, self }) => {
+    accepts: { 1: {} },
+    implement: ({ thing, caller, self, workspace }) => {
+      const given = self.get(Gives, {
+        workspace,
+        callerKey: callerKeyOf(caller),
+      }).answers;
+      const place = self.get(WorkspaceKindOf, { workspace }).kind;
       const signIns = self.get(SignIns, {});
       return {
+        bridge: async ({ request }, ctx) => {
+          const who = ctx.principal;
+          if (
+            caller.kind !== "agent" ||
+            who?.kind !== "worker" ||
+            who.session !== caller.session ||
+            workspace !== caller.session
+          )
+            throw forbidden(
+              "Only agents of the containing session may use this editor",
+            );
+          await until(given, () => true, ctx);
+          await until(place, () => true, ctx);
+          const allowed = () =>
+            !ctx.abortSignal?.aborted &&
+            place.value === SessionWorkspace.name &&
+            given.value[thing]?.depth === 0 &&
+            given.value[thing]?.ticks.includes("agent") === true;
+          try {
+            const data = await invokeShared(
+              grants,
+              thing,
+              workspace,
+              request,
+              allowed,
+            );
+            return { result: JSON.stringify(data) };
+          } catch (error) {
+            throw forbidden(
+              error instanceof Error
+                ? error.message.split("\n")[0]!.slice(0, 512)
+                : "Editor request failed",
+            );
+          }
+        },
         connect: async (options, ctx) => {
           const who = ctx.principal;
           if (
@@ -147,12 +238,17 @@ export default defineFacet((host) => {
             throw forbidden("Local Neovim requires a Pi owner", {
               message: messages.message("owner"),
             });
+          const direct =
+            (await until(given, () => true, ctx))[thing]?.depth === 0 &&
+            (await until(place, () => true, ctx)) === SessionWorkspace.name;
           const id = randomUUID();
           const answer = await signIns.urlToken(
             { signIn: who.signIn, path: `${route}/${id}` },
             ctx,
           );
           tickets.set(id, {
+            workspace,
+            direct,
             thing,
             person: who.person,
             options,
@@ -164,6 +260,7 @@ export default defineFacet((host) => {
       };
     },
     deleted: async (thing) => {
+      grants.delete(thing);
       for (const [id, t] of tickets) if (t.thing === thing) tickets.delete(id);
       for (const [id, s] of sessions)
         if (id.startsWith(`${thing}:`)) s.end("Editor deleted");
@@ -174,6 +271,7 @@ export default defineFacet((host) => {
       try {
         await untilAborted(ctx);
       } finally {
+        grants.clear();
         tickets.clear();
         for (const s of sessions.values()) s.end("Plugin unloaded");
       }
@@ -218,6 +316,71 @@ export default defineFacet((host) => {
               socket.close(4003, "Owner access lost");
           });
           void watch.closed.then(() => socket.close(4003, "Access ended"));
+          // A signed URL outlives its connect call. Track the owner's use tick
+          // on the socket itself; a session editor must also stay local.
+          const { workspace, thing, direct } = ticket;
+          const ownerRights = await ctx.get(Gives, {
+            workspace,
+            callerKey: callerKeyOf({ kind: "person", person: who.person }),
+          });
+          const rights = await ownerRights.answers.watch(ctx);
+          const usable = (row: (typeof rights.value)[string] | undefined) =>
+            row?.ticks.includes("use") && (!direct || row.depth === 0);
+          if (
+            socket.readyState !== socket.OPEN ||
+            !usable(rights.value[thing])
+          ) {
+            await rights.stop();
+            ownerRights.release();
+            socket.close(4003, "Editor access denied");
+            return;
+          }
+          socket.once("close", () => {
+            void rights.stop();
+            ownerRights.release();
+          });
+          rights.start(async (event) => {
+            if (event.kind !== "value" || !usable(event.value[thing]))
+              socket.close(4003, "Editor access lost");
+          });
+          void rights.closed.then(() =>
+            socket.close(4003, "Editor access ended"),
+          );
+          let eligible = false;
+          if (direct) {
+            const agentRights = await ctx.get(Gives, {
+              workspace,
+              callerKey: callerKeyOf({
+                kind: "agent",
+                session: sessionOf(workspace),
+              }),
+            });
+            const access = await agentRights.answers.watch(ctx);
+            if (socket.readyState !== socket.OPEN) {
+              await access.stop();
+              agentRights.release();
+              return;
+            }
+            socket.once("close", () => {
+              void access.stop();
+              agentRights.release();
+            });
+            const update = (row?: (typeof access.value)[string]) => {
+              const next = row?.depth === 0 && row.ticks.includes("agent");
+              if (eligible === next) return;
+              eligible = next;
+              if (!eligible && grants.get(thing)?.workspace === workspace)
+                grants.get(thing)?.revoke?.();
+              frame(socket, { type: "eligibility", canShare: eligible });
+            };
+            update(access.value[thing]);
+            access.start(async (event) =>
+              update(event.kind === "value" ? event.value[thing] : undefined),
+            );
+            void access.closed.then(() => {
+              if (socket.readyState === socket.OPEN) update();
+            });
+          }
           const sessionId = key(ticket);
           let session = sessions.get(sessionId);
           if (!session) {
@@ -243,7 +406,7 @@ export default defineFacet((host) => {
             );
             sessions.set(sessionId, session);
           }
-          session.show(socket);
+          session.show(socket, ticket, grants, () => eligible);
         },
       },
     });
