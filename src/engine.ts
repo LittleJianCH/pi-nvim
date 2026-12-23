@@ -1,3 +1,6 @@
+import { realpathSync } from "node:fs";
+import { prepareBridge, type BridgeRequest } from "./bridge.ts";
+import { bridgeLua } from "./bridge-lua.ts";
 import { statusBridge } from "./status-bridge.ts";
 import type { EditorStatus } from "./status.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -6,8 +9,7 @@ import type { Options, Request } from "./protocol.ts";
 
 type Redraw = (events: unknown[]) => void;
 type Pending = {
-  id: number;
-  resolve: () => void;
+  resolve: (result: unknown) => void;
   reject: (error: Error) => void;
   timer?: NodeJS.Timeout;
 };
@@ -21,7 +23,9 @@ export class Engine {
   private statusEnabled = false;
   private nextId = 0;
   private started = false;
-  private pending?: Pending;
+  private readonly root?: string;
+  private readonly pending = new Map<number, Pending>();
+  private uiPending = false;
   private stopped?: Error;
 
   constructor(
@@ -29,6 +33,11 @@ export class Engine {
     onExit: (reason: string) => void,
   ) {
     this.onExit = onExit;
+    try {
+      this.root = realpathSync.native(cwd);
+    } catch {
+      // Preserve spawn's asynchronous error handling; fail closed for bridge calls.
+    }
     const args = clean ? ["--clean", "-i", "NONE", "--embed"] : ["--embed"];
     const child = spawn(binary, args, { cwd, stdio: "pipe" });
     this.child = child;
@@ -60,7 +69,7 @@ export class Engine {
     this.redraw = redraw;
     this.onStatus = onStatus;
     try {
-      await this.request("nvim_ui_attach", [
+      await this.uiRequest("nvim_ui_attach", [
         cols,
         rows,
         {
@@ -84,7 +93,7 @@ export class Engine {
     this.onStatus = undefined;
     this.redraw = undefined;
     // Await the response as a barrier before installing a new redraw sink.
-    await this.request("nvim_ui_detach", []);
+    await this.uiRequest("nvim_ui_detach", []);
   }
 
   input(msg: Request): void {
@@ -125,19 +134,50 @@ export class Engine {
 
   // Attach/detach are serialized. Input uses notifications, never a growing
   // table of unresolved requests while the editor is busy.
-  private request(method: string, args: unknown[]): Promise<void> {
+  private async uiRequest(method: string, args: unknown[]): Promise<void> {
+    if (this.uiPending)
+      throw new Error("Neovim UI request already in progress");
+    this.uiPending = true;
+    try {
+      await this.request(method, args);
+    } finally {
+      this.uiPending = false;
+    }
+  }
+
+  async bridge(
+    request: BridgeRequest,
+    authorized: () => boolean = () => true,
+  ): Promise<unknown> {
+    if (this.stopped) throw this.stopped;
+    if (!this.started || !this.root) throw new Error("Editor not ready");
+    const prepared = await prepareBridge(this.root, request);
+    if (!authorized()) throw new Error("Editor access revoked");
+    if (this.pending.size >= 32) throw new Error("Editor busy");
+    return this.request("nvim_exec_lua", [
+      bridgeLua,
+      [this.root, prepared, Date.now() + 10000],
+    ]);
+  }
+
+  private request(method: string, args: unknown[]): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (this.stopped) return reject(this.stopped);
-      if (this.pending)
-        return reject(new Error("Neovim UI request already in progress"));
       const id = ++this.nextId;
-      // A busy editor may block RPC (e.g. :! or a long-running plugin).
-      // Only bound initial launch; never kill an existing buffer on a slow reconnect.
-      const timer = this.started
-        ? undefined
-        : setTimeout(() => this.stop(`${method} timed out`), 15_000);
-      this.pending = { id, resolve, reject, timer };
-      this.send([0, id, method, args]);
+      // Omitted optional fields must not turn into truthy vim.NIL values.
+      const bytes = encode([0, id, method, args], { ignoreUndefined: true });
+      // Only a stalled initial launch may kill the process. Retire timed-out
+      // bridge IDs independently; a late reply cannot satisfy another call.
+      let timer: NodeJS.Timeout | undefined;
+      if (!this.started)
+        timer = setTimeout(() => this.stop(`${method} timed out`), 15_000);
+      else if (method === "nvim_exec_lua")
+        timer = setTimeout(() => {
+          this.pending.delete(id);
+          reject(new Error("Editor bridge timed out"));
+        }, 10_000);
+      this.pending.set(id, { resolve, reject, timer });
+      this.child.stdin.write(bytes);
     });
   }
 
@@ -155,11 +195,12 @@ export class Engine {
         Array.isArray(value)
       ) {
         this.onStatus?.(value[0]);
-      } else if (type === 1 && this.pending && id === this.pending.id) {
-        const pending = this.pending;
-        this.pending = undefined;
+      } else if (type === 1) {
+        const pending = this.pending.get(id);
+        if (!pending) continue;
+        this.pending.delete(id);
         clearTimeout(pending.timer);
-        if (value == null) pending.resolve();
+        if (value == null) pending.resolve(message[3]);
         else pending.reject(new Error(String(value)));
       } else if (type === 0) {
         // Don't leave a plugin blocked in rpcrequest() on the UI channel.
@@ -172,11 +213,11 @@ export class Engine {
     if (this.stopped) return;
     this.stopped = new Error(reason);
     this.redraw = undefined;
-    if (this.pending) {
-      clearTimeout(this.pending.timer);
-      this.pending.reject(this.stopped);
-      this.pending = undefined;
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(this.stopped);
     }
+    this.pending.clear();
     const child = this.child;
     if (child.pid && child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");
