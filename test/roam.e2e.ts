@@ -208,7 +208,19 @@ test(
     if (session) {
       const off = button(/^Sharing off$|^关闭共享$/);
       assert.equal(await off.getAttribute("aria-pressed"), "true");
-      await button(/^Read only$|^仅读取$/).click();
+      // A pane or WebView can restore focus between pointerdown and click.
+      // Pressing a permission row must still wait for a complete click.
+      const read = button(/^Read only$|^仅读取$/);
+      await read.evaluate((el) =>
+        el.addEventListener(
+          "mousedown",
+          () => {
+            el.closest("[data-pane-body]")?.querySelector("textarea")?.focus();
+          },
+          { once: true },
+        ),
+      );
+      await read.click();
       await access.waitFor({ state: "hidden" });
       assert.equal(await panel.getAttribute("data-sharing"), "read");
       await badge.click();

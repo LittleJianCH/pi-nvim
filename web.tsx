@@ -90,10 +90,24 @@ function Workbench({ held, thing }: Props) {
       )
         setPanel(null);
     };
-    document.addEventListener("pointerdown", dismiss, true);
-    document.addEventListener("focusin", dismiss, true);
+    // A pane can move focus on press. Unmounting on focusin would swallow
+    // the subsequent click. Only follow focus when tabbing out of the menu.
+    const tabOut = (event: KeyboardEvent) => {
+      if (event.key === "Tab")
+        document.addEventListener("focusin", dismiss, {
+          capture: true,
+          once: true,
+        });
+    };
+    const press = (event: PointerEvent) => {
+      document.removeEventListener("focusin", dismiss, true);
+      dismiss(event);
+    };
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("keydown", tabOut, true);
     return () => {
-      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("keydown", tabOut, true);
       document.removeEventListener("focusin", dismiss, true);
     };
   }, [agent]);
