@@ -1,0 +1,79 @@
+.host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font: var(--semantic-typography-code-secondary);
+  font-family:var(--nvim-family,monospace);
+  color: var(--semantic-color-text-primary);
+  white-space: pre;
+}
+.panel,
+.menu {
+  position: absolute;
+  background: var(--semantic-color-background-canvas);
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px var(--semantic-color-border-secondary),
+    0 4px 18px rgb(0 0 0 / 20%);
+}
+.panel {
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 50%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  color: var(--semantic-color-text-secondary);
+}
+.panel > div {
+  flex: none;
+  overflow: hidden;
+  line-height: 22px;
+  min-height: 22px;
+}
+.input {
+  position: relative;
+  color: var(--semantic-color-text-primary);
+  padding-right: 12px;
+}
+.host strong {
+  color: var(--semantic-color-text-link);
+}
+.cursor {
+  border-left: 2px solid var(--semantic-color-focus-ring);
+  color: var(--semantic-color-text-link);
+}
+.menu {
+  border-radius: var(--semantic-dimension-radius-small);
+}
+.menu > div {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  gap: var(--semantic-dimension-space-gap-small);
+}
+.menu > div[aria-selected="true"] {
+  background: var(--semantic-color-background-fill-ghost-neutral-active);
+  box-shadow: inset 3px 0 var(--semantic-color-focus-ring);
+}
+.menu span,
+.menu strong,
+.menu small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu span {
+  flex: 1;
+}
+.menu small,
+.menu strong {
+  max-width: 30%;
+  font: var(--semantic-typography-ui-secondary);
+}
+.menu small {
+  color: var(--semantic-color-text-secondary);
+}

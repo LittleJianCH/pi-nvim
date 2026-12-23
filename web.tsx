@@ -1,6 +1,7 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
   CodeIcon,
+  SettingsIcon,
   thingPage,
   useAction,
   useMessages,
@@ -8,6 +9,9 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
 import { Editor, view, messages } from "./contract.ts";
+import { OverlayState } from "./src/overlay-state.ts";
+import { Overlays } from "./src/overlays.tsx";
+import { watchTheme } from "./src/theme.ts";
 import { Renderer } from "./src/renderer.ts";
 import { bindInput } from "./src/input.ts";
 import type { Frame, Options, Request } from "./src/protocol.ts";
@@ -22,6 +26,7 @@ export default defineFacet((_host, self) => {
         id: view,
         title: messages.message("title"),
         area: "main",
+        keepMounted: true,
         component: Page,
         read: [],
       },
@@ -34,7 +39,7 @@ function Page(props: Props) {
   return <Workbench key={props.thing} {...props} />;
 }
 const defaults = { cwd: "~", binary: "nvim", clean: false };
-const initialFont = { family: "Menlo, Consolas", size: 15, height: 22 };
+const initialFont = { family: "", size: 14, height: 21, adaptive: true };
 function load<T>(key: string, initial: T): T {
   try {
     return { ...initial, ...JSON.parse(localStorage.getItem(key) ?? "{}") };
@@ -49,6 +54,8 @@ function Workbench({ held, thing }: Props) {
   const use = held.can.use;
   const [options, setOptions] = useState(() => load(key, defaults));
   const [font, setFont] = useState(() => load("jian.nvim.font", initialFont));
+  const [overlays, setOverlays] = useState(() => new OverlayState());
+  const [cell, setCell] = useState({ cellWidth: 8, cellHeight: 21 });
   const [settings, setSettings] = useState(false);
   const [status, setStatus] = useState("");
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
@@ -64,11 +71,28 @@ function Workbench({ held, thing }: Props) {
     localStorage.setItem("jian.nvim.font", JSON.stringify(font));
     refresh.current();
   }, [font]);
+  function closeSettings() {
+    setSettings(false);
+    area.current?.focus({ preventScroll: true });
+  }
   const granted = !!use;
   useEffect(() => {
     if (!granted || !target) return;
     const el = host.current!,
       text = area.current!;
+    function takeFocus() {
+      const body = el.closest("[data-pane-body]");
+      if (!body || !el.clientWidth || !el.clientHeight) return;
+      const active = document.activeElement;
+      const tab = active?.closest("[data-pane-tab]");
+      if (
+        active === body ||
+        (tab &&
+          tab.getAttribute("data-pane-tab") === body.getAttribute("data-pane"))
+      )
+        text.focus({ preventScroll: true });
+    }
+    document.addEventListener("focus", takeFocus, true);
     let resume = target.resume,
       disposed = false,
       ready = false,
@@ -80,6 +104,7 @@ function Workbench({ held, thing }: Props) {
       disposed = true;
       sessionStorage.removeItem(key);
       setStatus(reason);
+      setSettings(false);
       start(null);
     }
     const send = (msg: Request) => {
@@ -87,30 +112,49 @@ function Workbench({ held, thing }: Props) {
         ws.send(JSON.stringify(msg));
     };
     const renderer = new Renderer(canvas.current!, (x, y) => {
-      text.style.left = `${x}px`;
-      text.style.top = `${y}px`;
+      text.style.left = `var(--nvim-ime-x, ${x}px)`;
+      text.style.top = `var(--nvim-ime-y, ${y}px)`;
+    });
+    let lines = 0,
+      columns = 0;
+    let palette: Parameters<Renderer["setPalette"]>[0];
+    const stopTheme = watchTheme(el, (value) => {
+      palette = value;
+      if (current.current.font.adaptive) renderer.setPalette(value);
     });
     function resize() {
       if (!el.clientWidth || !el.clientHeight) return;
-      send({
-        type: "resize",
-        cols: Math.min(
-          600,
-          Math.max(12, Math.floor(el.clientWidth / renderer.cellWidth)),
-        ),
-        rows: Math.min(
-          300,
-          Math.max(3, Math.floor(el.clientHeight / renderer.cellHeight)),
-        ),
-      });
+      takeFocus();
+      const cols = Math.max(
+        12,
+        Math.min(600, Math.floor(el.clientWidth / renderer.cellWidth)),
+      );
+      const rows = Math.max(
+        3,
+        Math.min(300, Math.floor(el.clientHeight / renderer.cellHeight)),
+      );
+      if (!ready || (columns === cols && lines === rows)) return;
+      columns = cols;
+      lines = rows;
+      send({ type: "resize", cols, rows });
     }
     refresh.current = () => {
       const f = current.current.font;
-      renderer.configure(f.family, f.size, Math.max(f.size, f.height));
+      const family = f.family.trim() || getComputedStyle(el).fontFamily;
+      renderer.configure(family, f.size, Math.max(f.size, f.height));
+      renderer.setPalette(f.adaptive ? palette : undefined);
       text.style.fontSize = f.size + "px";
+      el.style.setProperty("--nvim-family", family);
+
+      setCell({
+        cellWidth: renderer.cellWidth,
+        cellHeight: renderer.cellHeight,
+      });
       resize();
     };
     refresh.current();
+    const loaded = () => refresh.current();
+    document.fonts.addEventListener("loadingdone", loaded);
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     const unbind = bindInput(
@@ -131,13 +175,19 @@ function Workbench({ held, thing }: Props) {
       }
       const url = new URL(result.value.url, location.href);
       url.protocol = url.protocol.replace("http", "ws");
+      const overlay = new OverlayState();
+      setOverlays(overlay);
       ws = new WebSocket(url);
       ws.onmessage = (e) => {
         if (disposed) return;
         const msg: Frame = JSON.parse(e.data);
-        if (msg.type === "redraw") renderer.redraw(msg.events);
+        if (msg.type === "redraw") {
+          renderer.redraw(msg.events);
+          overlay.redraw(msg.events);
+        }
         if (msg.type === "end") finish(msg.reason);
         if (msg.type === "ready") {
+          lines = columns = 0;
           ready = true;
           resume = true;
           retries = 0;
@@ -146,7 +196,17 @@ function Workbench({ held, thing }: Props) {
           localStorage.setItem(key, JSON.stringify(msg.options));
           sessionStorage.setItem(key, "open");
           resize();
-          text.focus({ preventScroll: true });
+          // A dedicated editor may restore focus on reload. In split view,
+          // never take it from the chat composer or a neighbouring pane.
+          if (
+            document.activeElement === document.body ||
+            (!el.closest("[data-pane-body]") &&
+              !document.activeElement?.matches(
+                "input, textarea, button, [contenteditable=true]",
+              ))
+          )
+            text.focus({ preventScroll: true });
+          else takeFocus();
         }
       };
       ws.onclose = (e) => {
@@ -169,6 +229,9 @@ function Workbench({ held, thing }: Props) {
       window.clearTimeout(timer);
       ws?.close();
       observer.disconnect();
+      document.removeEventListener("focus", takeFocus, true);
+      document.fonts.removeEventListener("loadingdone", loaded);
+      stopTheme();
       unbind();
       renderer.dispose();
       refresh.current = () => {};
@@ -176,7 +239,12 @@ function Workbench({ held, thing }: Props) {
   }, [key, target, granted]);
   if (!granted) return <p>{t("denied")}</p>;
   return (
-    <section className={styles.editor}>
+    <section
+      data-nvim-editor=""
+      data-ready={!!target && !status}
+      data-main-foot={target ? "" : undefined}
+      className={styles.editor}
+    >
       {!target ? (
         <form
           className={styles.launch}
@@ -221,57 +289,13 @@ function Workbench({ held, thing }: Props) {
         </form>
       ) : (
         <>
-          <div className={styles.bar}>
-            <strong>NVIM</strong>
-            <span>{status || options.cwd}</span>
-            <button
-              onClick={() => {
-                setSettings(!settings);
-                if (settings) area.current?.focus();
-              }}
-            >
-              {t("font")}{" "}
-            </button>
-            <button
-              onClick={() => {
-                sessionStorage.removeItem(key);
-                setStatus(t("detached"));
-                start(null);
-              }}
-            >
-              {t("detach")}{" "}
-            </button>
-          </div>
-          {settings && (
-            <div className={styles.bar}>
-              <label>
-                {t("family")}
-                <input
-                  value={font.family}
-                  onChange={(e) => setFont({ ...font, family: e.target.value })}
-                />
-              </label>
-              {(["size", "height"] as const).map((k) => (
-                <label key={k}>
-                  {t(k)}{" "}
-                  <input
-                    type="number"
-                    min="10"
-                    max="48"
-                    value={font[k]}
-                    onChange={(e) =>
-                      setFont({
-                        ...font,
-                        [k]: Math.min(48, Math.max(10, Number(e.target.value))),
-                      })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-          )}
-          <div ref={host} className={styles.screen}>
+          <div
+            ref={host}
+            className={styles.screen}
+            onPointerDown={() => setSettings(false)}
+          >
             <canvas ref={canvas} />
+            <Overlays state={overlays} {...cell} />
             <textarea
               ref={area}
               aria-label="Neovim input"
@@ -280,6 +304,76 @@ function Workbench({ held, thing }: Props) {
               spellCheck={false}
             />
           </div>
+          {status && <output className={styles.status}>{status}</output>}
+          <button
+            aria-label={t("settings")}
+            title={t("settings")}
+            aria-expanded={settings}
+            className={styles.trigger}
+            onClick={() => (settings ? closeSettings() : setSettings(true))}
+          >
+            <SettingsIcon />
+          </button>
+          {settings && (
+            <div
+              role="dialog"
+              aria-label={t("settings")}
+              className={styles.settings}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") closeSettings();
+              }}
+            >
+              <strong>{t("settings")}</strong>
+              <small title={options.cwd}>{options.cwd}</small>
+              <label>
+                {t("adaptive")}
+                <input
+                  type="checkbox"
+                  checked={font.adaptive}
+                  onChange={(e) =>
+                    setFont({ ...font, adaptive: e.target.checked })
+                  }
+                />
+              </label>
+              <label>
+                {t("family")}
+                <input
+                  placeholder="Pi Roam"
+                  value={font.family}
+                  onChange={(e) => setFont({ ...font, family: e.target.value })}
+                />
+              </label>
+              {(["size", "height"] as const).map((k) => (
+                <label key={k}>
+                  {t(k)}{" "}
+                  <input
+                    type="range"
+                    min="10"
+                    max="40"
+                    value={font[k]}
+                    onChange={(e) =>
+                      setFont({ ...font, [k]: Number(e.target.value) })
+                    }
+                  />
+                  <output>{font[k]}</output>
+                </label>
+              ))}
+              <footer>
+                <button
+                  onClick={() => {
+                    sessionStorage.removeItem(key);
+                    setStatus(t("detached"));
+                    setSettings(false);
+                    start(null);
+                  }}
+                >
+                  {t("detach")}
+                </button>
+                <button onClick={closeSettings}>{t("done")}</button>
+              </footer>
+            </div>
+          )}
         </>
       )}
     </section>

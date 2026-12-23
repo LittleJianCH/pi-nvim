@@ -1,4 +1,6 @@
-interface Highlight {
+import { adapt, type Palette } from "./theme.ts";
+
+export interface Highlight {
   foreground?: number;
   background?: number;
   special?: number;
@@ -40,6 +42,10 @@ export class Renderer {
   private rows: Cell[][] = [];
   private dirty = new Set<number>();
   private highlights = new Map<number, Highlight>();
+  private definitions = new Map<number, { attr: Highlight; info: unknown }>();
+  private palette?: Palette;
+  private rawFg?: number;
+  private rawBg?: number;
   private fg = "#ffffff";
   private bg = "#000000";
   private sp = "";
@@ -90,8 +96,26 @@ export class Renderer {
     this.disposed = true;
     this.density?.removeEventListener("change", this.watchDensity);
     this.rows = [];
+    this.definitions.clear();
     this.highlights.clear();
     this.dirty.clear();
+  }
+
+  // Keep native highlights intact so theme changes never touch init.lua or the buffer.
+  setPalette(palette?: Palette) {
+    this.palette = palette;
+    this.defaults();
+    for (const [id, { attr, info }] of this.definitions) {
+      this.highlights.set(id, palette ? adapt(attr, info, palette) : attr);
+    }
+    this.invalidate();
+  }
+
+  private defaults() {
+    this.fg = color(this.palette?.fg ?? this.rawFg, "#ffffff");
+    this.bg = color(this.palette?.bg ?? this.rawBg, "#000000");
+    const parent = this.ctx.canvas.parentElement;
+    if (parent) parent.style.backgroundColor = this.bg;
   }
 
   private markAll(): void {
@@ -150,14 +174,19 @@ export class Renderer {
             this.scroll(b, c, d, e, f, g ?? 0);
             break;
           case "default_colors_set":
-            this.fg = color(a, "#ffffff");
-            this.bg = color(b, "#000000");
+            this.rawFg = a;
+            this.rawBg = b;
+            this.defaults();
             this.sp = color(c, "");
             this.markAll();
             break;
           case "hl_attr_define":
             if (this.highlights.has(a)) this.markAll();
-            this.highlights.set(a, b);
+            this.definitions.set(a, { attr: b, info: d });
+            this.highlights.set(
+              a,
+              this.palette ? adapt(b, d, this.palette) : b,
+            );
             break;
           case "grid_cursor_goto":
             this.dirty.add(this.cursorRow);

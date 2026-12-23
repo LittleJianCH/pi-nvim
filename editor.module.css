@@ -1,11 +1,13 @@
 .editor {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 200px;
+  position: relative;
+  flex: 1 0 0px;
+  min-height: 0;
+  isolation: isolate;
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font: var(--semantic-typography-ui-secondary);
 }
 .launch {
   display: flex;
@@ -13,6 +15,8 @@
   gap: 16px;
   width: min(400px, 90%);
   margin: auto;
+  max-height: 100%;
+  box-sizing: border-box;
   overflow: auto;
   padding: 22px 4px;
 }
@@ -60,29 +64,13 @@
 .launch button:hover {
   background: #194931;
 }
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  flex-wrap: wrap;
-}
-.bar span {
-  flex: 1;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.bar strong {
-  font: 600 12px monospace;
-  letter-spacing: 1px;
-}
 .screen {
-  position: relative;
-  flex: 1;
+  position: absolute;
+  inset: 0;
+  font-family: var(--semantic-font-family-code, Menlo, Consolas, monospace);
   min-height: 0;
   overflow: hidden;
-  background: #16191d;
+  background: var(--semantic-color-background-surface);
   cursor: text;
   touch-action: none;
   user-select: none;
@@ -103,4 +91,87 @@
   resize: none;
   pointer-events: none;
   overflow: hidden;
+}
+
+.editor .trigger {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: var(--semantic-color-background-surface);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.editor .trigger:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  opacity: 1;
+}
+.editor .trigger svg {
+  width: 16px;
+  height: 16px;
+}
+@media (hover: none) {
+  .editor .trigger {
+    opacity: 0.8;
+  }
+}
+.editor:hover .trigger:not(:hover, :focus-visible, [aria-expanded="true"]) {
+  opacity: 0.58;
+}
+.settings,
+.status {
+  position: absolute;
+  background: var(--semantic-color-background-surface);
+  color: var(--semantic-color-text-primary);
+  border: 1px solid var(--semantic-color-border-secondary);
+  box-shadow: 0 4px 24px #0002;
+  border-radius: 10px;
+  z-index: 5;
+}
+.status {
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+}
+.settings {
+  bottom: 34px;
+  right: 6px;
+  box-sizing: border-box;
+  padding: 14px;
+  width: min(280px, 100% - 12px);
+  max-height: calc(100% - 40px);
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings small {
+  margin-top: -8px;
+  color: var(--semantic-color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings label,
+.settings footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.settings input:not([type="checkbox"]) {
+  min-width: 0;
+  width: 56%;
+  box-sizing: border-box;
+}
+.settings input[type="range"] {
+  padding: 0;
+  margin-left: auto;
+}
+.settings output {
+  font-variant-numeric: tabular-nums;
 }

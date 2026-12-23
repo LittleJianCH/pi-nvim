@@ -53,7 +53,13 @@ export class Engine {
       await this.request("nvim_ui_attach", [
         cols,
         rows,
-        { rgb: true, ext_linegrid: true },
+        {
+          rgb: true,
+          ext_linegrid: true,
+          ext_hlstate: true,
+          ext_cmdline: true,
+          ext_popupmenu: true,
+        },
       ]);
       this.started = true;
     } catch (error) {
