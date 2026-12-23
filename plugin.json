@@ -1,6 +1,6 @@
 {
   "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-  "name": "jian.nvim",
+  "name": "pinvim.editor",
   "version": "0.2.1",
   "title": "Neovim",
   "description": "Edit local files with Neovim's native UI protocol in Pi Roam. Owner only.",

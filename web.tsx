@@ -57,11 +57,13 @@ function load<T>(key: string, initial: T): T {
 }
 function Workbench({ held, thing }: Props) {
   const { t } = useMessages(messages);
-  const key = `jian.nvim.${thing}`;
+  const key = `pinvim.editor.${thing}`;
   const { overlap } = useAction(held);
   const use = held.can.use;
   const [options, setOptions] = useState(() => load(key, defaults));
-  const [font, setFont] = useState(() => load("jian.nvim.font", initialFont));
+  const [font, setFont] = useState(() =>
+    load("pinvim.editor.font", initialFont),
+  );
   const [overlays, setOverlays] = useState(() => new OverlayState());
   const [cell, setCell] = useState({ cellWidth: 8, cellHeight: 21 });
   const [metadata, setMetadata] = useState<EditorStatus>();
@@ -77,7 +79,7 @@ function Workbench({ held, thing }: Props) {
   const current = useRef({ use, overlap, font });
   current.current = { use, overlap, font };
   useEffect(() => {
-    localStorage.setItem("jian.nvim.font", JSON.stringify(font));
+    localStorage.setItem("pinvim.editor.font", JSON.stringify(font));
     refresh.current();
   }, [font]);
   function closeSettings() {

@@ -137,31 +137,15 @@ test(
     const panel = p.locator("[data-nvim-editor]");
     const bar = panel.locator("[data-nvim-status]");
     await bar.getByText("NORMAL").waitFor();
-    if (process.env.NVIM_PREVIEW) {
-      await p.keyboard.type(":file example.lua");
-      await p.keyboard.press("Enter");
-      await p.keyboard.type(":set nu | set ft=lua");
-      await p.keyboard.press("Enter");
-      await p.keyboard.type(
-        ":call setline(1, ['-- Neovim for Pi Roam', 'local function greet(name)', '  return \"Hello, \" .. name', 'end', '', 'print(greet(\"Jian\"))'])",
-      );
-      await p.keyboard.press("Enter");
-    }
     await p.keyboard.type(":set wildoptions=pum wildmode=full");
     await panel.getByText(/wildoptions=pum/).waitFor();
     await p.keyboard.press("Enter");
     await p.keyboard.type(":set nu");
     await p.keyboard.press("Tab");
     await panel.getByRole("listbox").waitFor();
-    if (process.env.NVIM_PREVIEW)
-      await p.screenshot({ path: process.env.NVIM_PREVIEW });
     await p.keyboard.press("Escape");
     await panel.getByRole("listbox").waitFor({ state: "hidden" });
     await p.keyboard.press("Escape");
-    if (process.env.NVIM_PREVIEW) {
-      await p.keyboard.type(":%delete");
-      await p.keyboard.press("Enter");
-    }
     await p.keyboard.type("ihello ");
     await bar.getByText("INSERT").waitFor();
     await bar.getByTitle(/Unsaved changes|未保存/).waitFor();

@@ -150,7 +150,7 @@ export class Engine {
         this.redraw?.(value);
       } else if (
         type === 2 &&
-        id === "jian.nvim.status" &&
+        id === "pinvim.editor.status" &&
         this.statusEnabled &&
         Array.isArray(value)
       ) {

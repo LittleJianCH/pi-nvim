@@ -4,7 +4,7 @@
 export const statusBridge = String.raw`
 local enabled = ...
 local api = vim.api
-local key = 'jian_nvim_status'
+local key = 'pi_nvim_status'
 local old = vim.g[key]
 if old then
   pcall(api.nvim_del_augroup_by_id, old.group)
@@ -12,7 +12,7 @@ if old then
   vim.o.laststatus, vim.o.showmode, vim.o.ruler = old.laststatus, old.showmode, old.ruler
 end
 if not enabled then return end
-local group = api.nvim_create_augroup('JianNvimStatus', {clear=true})
+local group = api.nvim_create_augroup('PiNvimStatus', {clear=true})
 vim.g[key] = {group=group,laststatus=vim.o.laststatus,showmode=vim.o.showmode,ruler=vim.o.ruler}
 vim.o.laststatus, vim.o.showmode, vim.o.ruler = 0, false, false
 local queued, last, counted, errors, warnings = false, nil, nil, 0, 0
@@ -41,7 +41,7 @@ local function publish()
   }
   if not vim.deep_equal(last, state) then
     last = state
-    vim.rpcnotify(1, 'jian.nvim.status', state)
+    vim.rpcnotify(1, 'pinvim.editor.status', state)
   end
 end
 local function update(ev)

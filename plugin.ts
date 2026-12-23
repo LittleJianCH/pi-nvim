@@ -1,2 +1,2 @@
 import { plugin } from "@earendil-works/pi-roam/v1";
-export const nvim = plugin("jian.nvim");
+export const nvim = plugin("pinvim.editor");
