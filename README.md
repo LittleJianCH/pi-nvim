@@ -1,3 +1,52 @@
 # Neovim
 
-A native Neovim UI for local files in Pi Roam.
+在 Pi Roam 内直接编辑本机文件。插件启动真正的 Neovim，用 Canvas 绘制 Neovim Remote UI；不经过终端，也不要求在 `init.lua` 中安装配套插件。仅限 Pi 所有者使用。
+
+## 安装
+
+1. 在 **运行 Pi Roam 服务的机器** 上安装 Neovim（macOS 可用 `brew install neovim`）。运行 `which nvim` 记下完整路径。浏览器客户端不需要安装 Neovim。
+2. 在仓库目录用 Node.js ≥ 26.15.1 运行 `npm ci`。使用 Pi Roam 的插件管理添加本地来源，选择本仓库目录，应用更改。也可以使用管理目标 Pi 的 CLI：
+
+   ```sh
+   pi-roam plugin install "$PWD"
+   ```
+
+   使用 **独立安装的 Pi Roam**，不要从本仓库的 `node_modules` 启动目标 Pi 再把本仓库装进它自己。Pi 会拒绝包含其内置插件目录的来源。仅安装你信任的源代码。
+3. 在「编程」中点击「新建」旁的更多菜单 →「新建条目…」→ **Neovim**。也可以在有管理员权限的项目中添加此条目。
+4. 输入项目目录（例如 `~/Developer/my-project`）和 Neovim 路径，点击「打开 Neovim」。工作目录默认为服务端用户的家目录，不会跟随聊天会话自动切换。若出现 `ENOENT`，请检查目录是否存在，尝试填写 `which nvim` 的绝对路径。GUI 启动的 Pi 不一定继承终端的 `PATH`。
+
+## 使用
+
+- 默认读取服务端用户的 `init.lua`。勾选「使用干净配置启动」可用 `--clean -i NONE` 排查配置问题。启动参数只在创建新进程时生效。
+- 点击画布聚焦。试试 `:edit README.md`、`i`、`Esc`、`:w`。`Ctrl-V` 保留给 Vim；粘贴使用 `Cmd-V` 或浏览器支持的 `Ctrl-Shift-V`。鼠标行为由 Neovim 的 `mouse` 选项控制，可运行 `:set mouse=a`。
+- 「字体」可以设置等宽字体、字号和行高。Nerd Font 需安装在**浏览器所在设备**。启动选项和字体偏好保存在当前浏览器，文件内容不写入浏览器存储。
+- **断开 ≠ 退出。** 每个条目为每位所有者保留一个进程，重新打开会恢复未保存的 buffer、窗口和撤销历史。同一编辑器只允许一个活动视图，新连接接管后旧视图断开。若需要两个独立实例，请创建两个条目。
+- `:qa` 正常退出，`:wqa` 保存全部并退出。断开后不会主动回收进程。**更新或停用插件、重启 Pi、删除条目前请先保存**，进程结束后不保证恢复。重连不会在旧进程消失时静默启动新实例。
+
+## 权限与限制
+
+Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录的 Pi 所有者并具备条目 Admin 权限的人连接。不要运行不可信的可执行文件、项目配置或插件。仅支持 Pi 服务端本机，不会自动在 SSH 项目或远端机器上启动。没有 Agent 工具，也不拦截其他工具写盘。
+
+首版实现单网格 `ext_linegrid`，浮窗和补全由 Neovim 合成。浏览器保留快捷键可能无法转发；未提供终端图片协议、独立 GUI 多窗口或跨设备剪贴板同步。单次输入帧限制为 1 Mi 个 UTF-16 码元（含 JSON），超限会断开 UI。剪贴板复制依赖 Neovim 自身的 provider。已用 Chrome 自动化验证中文合成提交，原生候选窗位置和不同输入法仍需真机体验。
+
+## 开发与验证
+
+```sh
+npm ci
+npm run check       # TypeScript strict、Prettier、Pi Roam plugin check
+npm test            # 渲染、输入、协议与真实 Neovim 进程测试
+npm run test:e2e    # 需要 Google Chrome 和 nvim
+```
+
+设置 `NVIM_BIN` 指定 Neovim 绝对路径。找不到 `nvim` 时部分进程测试会跳过，端到端测试不会跳过。`ROAM_CLI` 可指定另一个版本的 `dist/pi-roam.js`。端到端测试用临时 `--dir` 和随机本机端口启动隔离的 Pi，安装插件，通过真实 Coding 页面创建条目，验证启动错误、IME、调整尺寸、断开、重连、刷新和写盘，最后停止测试 Pi。不要并行复用同一用户数据目录。
+
+| 模块 | 职责 |
+| --- | --- |
+| `contract.ts`、`plugin.ts` | Thing、权限、消息和视图声明 |
+| `server.ts` | 单次签名连接、权限跟踪、实例和视图切换 |
+| `src/engine.ts` | 子进程、Msgpack-RPC、UI attach/detach |
+| `src/protocol.ts` | 浏览器消息类型、输入边界 |
+| `web.tsx`、`editor.module.css` | 启动面板、重连、尺寸与偏好 |
+| `src/renderer.ts`、`src/input.ts` | Canvas 增量绘制、键盘、输入法与鼠标 |
+
+协议参考：Neovim `:help ui-linegrid`、`:help api-ui`、`:help rpc`。修改本地来源后，在 Pi 的插件管理中应用更改前先保存编辑器中的文件。

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { Engine } from "../src/engine.ts";
 
@@ -100,5 +103,41 @@ test(
     await assert.rejects(attaching, /disposed/);
     await engine.detach();
     assert.deepEqual(exits, []);
+  },
+);
+
+test(
+  "normal launch loads init.lua from the server environment",
+  { skip, timeout: 15000 },
+  async (t) => {
+    const root = mkdtempSync(join(tmpdir(), "pi-nvim-config-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const dir = join(root, "nvim");
+    mkdirSync(dir);
+    writeFileSync(
+      join(dir, "init.lua"),
+      `vim.api.nvim_buf_set_lines(0,0,-1,true,{'fromInitLua'})`,
+    );
+    const env = process.env;
+    let engine: Engine;
+    try {
+      process.env = {
+        ...env,
+        NVIM_APPNAME: "nvim",
+        XDG_CONFIG_HOME: root,
+        XDG_DATA_HOME: root,
+        XDG_STATE_HOME: root,
+        XDG_CACHE_HOME: root,
+      };
+      engine = new Engine({ ...options, cwd: root, clean: false }, () => {});
+    } finally {
+      process.env = env;
+    }
+    t.after(() => engine.dispose());
+    const ui = screen();
+    await engine.attach(80, 18, ui.redraw);
+    await t.waitFor(() =>
+      assert.ok(ui.lines.some((l) => l.includes("fromInitLua"))),
+    );
   },
 );

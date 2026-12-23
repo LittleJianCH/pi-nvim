@@ -7,7 +7,7 @@ type Pending = {
   id: number;
   resolve: () => void;
   reject: (error: Error) => void;
-  timer: NodeJS.Timeout;
+  timer?: NodeJS.Timeout;
 };
 
 /** One embedded editor. Only the UI comes and goes with the client. */
@@ -16,6 +16,7 @@ export class Engine {
   private readonly onExit: (reason: string) => void;
   private redraw?: Redraw;
   private nextId = 0;
+  private started = false;
   private pending?: Pending;
   private stopped?: Error;
 
@@ -54,6 +55,7 @@ export class Engine {
         rows,
         { rgb: true, ext_linegrid: true },
       ]);
+      this.started = true;
     } catch (error) {
       this.redraw = undefined;
       throw error;
@@ -105,7 +107,11 @@ export class Engine {
       if (this.pending)
         return reject(new Error("Neovim UI request already in progress"));
       const id = ++this.nextId;
-      const timer = setTimeout(() => this.stop(`${method} timed out`), 15_000);
+      // A busy editor may block RPC (e.g. :! or a long-running plugin).
+      // Only bound initial launch; never kill an existing buffer on a slow reconnect.
+      const timer = this.started
+        ? undefined
+        : setTimeout(() => this.stop(`${method} timed out`), 15_000);
       this.pending = { id, resolve, reject, timer };
       this.send([0, id, method, args]);
     });

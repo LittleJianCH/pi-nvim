@@ -189,7 +189,12 @@ export default defineFacet((host) => {
           const access = await ctx.get(OwnerAccess, {
             callerKey: callerKeyOf({ kind: "person", person: who.person }),
           });
-          const watch = await access.owner.watch(ctx);
+          const watch = await access.owner
+            .watch(ctx)
+            .catch((error: unknown) => {
+              access.release();
+              throw error;
+            });
           const stop = () => {
             void watch.stop();
             access.release();
