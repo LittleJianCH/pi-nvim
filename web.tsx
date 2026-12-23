@@ -7,6 +7,7 @@ import {
   thingPage,
   useAction,
   useMessages,
+  useWorkspace,
   type ThingViewProps,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
@@ -55,7 +56,21 @@ function load<T>(key: string, initial: T): T {
     return initial;
   }
 }
-function Workbench({ held, thing }: Props) {
+// Page memory only, never local/session storage. A reload or another window
+// cannot resume sharing. The server holds the mode, not the browser.
+const parked = new Map<string, string>();
+function SessionName({ workspace }: Pick<Props, "workspace">) {
+  const place = useWorkspace(workspace, ["info"] as const);
+  const { t } = useMessages(messages);
+  if (place.kind !== "ready") return null;
+  const name = place.held.data.info.name;
+  return (
+    <small title={name}>
+      {t("session")}: {name}
+    </small>
+  );
+}
+function Workbench({ held, thing, workspace }: Props) {
   const { t } = useMessages(messages);
   const key = `pinvim.editor.${thing}`;
   const { overlap } = useAction(held);
@@ -150,6 +165,10 @@ function Workbench({ held, thing }: Props) {
         text.focus({ preventScroll: true });
     }
     document.addEventListener("focus", takeFocus, true);
+    const binding = `${workspace}:${thing}`;
+    let restore = target.resume ? parked.get(binding) : undefined;
+    parked.delete(binding);
+    let confirmed: Sharing = "off";
     let resume = target.resume,
       disposed = false,
       ready = false,
@@ -252,9 +271,13 @@ function Workbench({ held, thing }: Props) {
         const msg: Frame = JSON.parse(e.data);
         if (msg.type === "eligibility") {
           setCanShare(msg.canShare);
-          if (!msg.canShare) setSharing("off");
+          if (!msg.canShare) {
+            confirmed = "off";
+            setSharing("off");
+          }
         }
         if (msg.type === "sharing") {
+          confirmed = msg.mode;
           setSharing(msg.mode);
           setConflict(!!msg.conflict);
           if (!msg.conflict && accessPanel.current) closePanel();
@@ -275,6 +298,9 @@ function Workbench({ held, thing }: Props) {
           setStatus("");
           setOptions(msg.options);
           setCanShare(msg.canShare);
+          if (restore && msg.canShare)
+            ws?.send(JSON.stringify({ type: "restore", token: restore }));
+          restore = undefined;
           localStorage.setItem(key, JSON.stringify(msg.options));
           sessionStorage.setItem(key, "open");
           resize();
@@ -294,6 +320,8 @@ function Workbench({ held, thing }: Props) {
       ws.onclose = (e) => {
         if (disposed) return;
         ready = false;
+        confirmed = "off";
+        restore = undefined;
         setCanShare(false);
         setSharing("off");
         if ((e.code < 4000 || e.code === 4010) && retries++ < 3) {
@@ -312,6 +340,19 @@ function Workbench({ held, thing }: Props) {
       disposed = true;
       share.current = () => {};
       window.clearTimeout(timer);
+      if (
+        ready &&
+        confirmed !== "off" &&
+        ws?.readyState === WebSocket.OPEN &&
+        sessionStorage.getItem(key)
+      ) {
+        const token = Array.from(
+          crypto.getRandomValues(new Uint8Array(32)),
+          (n) => n.toString(16).padStart(2, "0"),
+        ).join("");
+        parked.set(binding, token);
+        ws.send(JSON.stringify({ type: "park", token }));
+      }
       ws?.close();
       observer.disconnect();
       document.removeEventListener("focus", takeFocus, true);
@@ -321,7 +362,7 @@ function Workbench({ held, thing }: Props) {
       renderer.dispose();
       refresh.current = () => {};
     };
-  }, [key, target, granted]);
+  }, [key, target, granted, workspace]);
   if (!granted) return <p>{t("denied")}</p>;
   return (
     <section
@@ -421,6 +462,7 @@ function Workbench({ held, thing }: Props) {
               <strong>{t("agent")}</strong>
               {canShare ? (
                 <>
+                  <SessionName workspace={workspace} />
                   {(["off", "read", "navigate"] as const).map((mode) => (
                     <button
                       key={mode}

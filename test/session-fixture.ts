@@ -27,9 +27,22 @@ export function SessionFixture() {
         ),
       );
       if (r.kind === "failed") throw Error(r.error);
-      links.open({ kind: "workspace", workspace: r.value.workspace });
+      const show = () =>
+        links.open({ kind: "workspace", workspace: r.value.workspace });
+      show();
+      return show;
     };
-    Object.assign(window, { seedEditorSession: seed });
+    Object.assign(window, {
+      seedEditorSession: async () => {
+        const first = await seed();
+        Object.assign(window, {
+          switchEditorSession: async () => {
+            await seed();
+            Object.assign(window, { returnEditorSession: first });
+          },
+        });
+      },
+    });
     return () => {
       Reflect.deleteProperty(window, "seedEditorSession");
     };

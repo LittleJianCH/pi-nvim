@@ -48,6 +48,14 @@ function expand(path: string) {
 class Session {
   private engine: Engine;
   private socket?: WebSocketHandle;
+  // Only the next attachment to this process may present a one-use page token.
+  // Parking revokes the live grant; this record cannot serve agent requests.
+  private parked?: {
+    token: string;
+    workspace: WorkspaceId;
+    signIn: string;
+    mode: Grant["mode"];
+  };
   private queue = Promise.resolve();
   private ended = false;
   readonly options: Options;
@@ -75,6 +83,14 @@ class Session {
     canShare: () => boolean,
   ) {
     const { thing, workspace } = ticket;
+    let previous =
+      ticket.resume &&
+      canShare() &&
+      this.parked?.workspace === workspace &&
+      this.parked.signIn === ticket.signIn
+        ? this.parked
+        : undefined;
+    this.parked = undefined;
     let own: Grant | undefined;
     function revoke() {
       if (own && grants.get(thing) === own) grants.delete(thing);
@@ -116,9 +132,28 @@ class Session {
           socket.close(4002, "Invalid or oversized input");
           return;
         }
-        if (msg.type === "sharing") {
+        if (msg.type === "park") {
+          if (own?.active())
+            this.parked = {
+              token: msg.token,
+              mode: own.mode,
+              workspace,
+              signIn: ticket.signIn,
+            };
           revoke();
-          if (msg.mode !== "off" && canShare()) {
+          ready = false;
+          return;
+        }
+        if (msg.type === "sharing" || msg.type === "restore") {
+          const mode =
+            msg.type === "sharing"
+              ? msg.mode
+              : previous?.token === msg.token
+                ? previous.mode
+                : "off";
+          previous = undefined;
+          revoke();
+          if (mode !== "off" && canShare()) {
             const other = grants.get(thing);
             if (other?.active()) {
               frame(socket, { type: "sharing", mode: "off", conflict: true });
@@ -126,7 +161,7 @@ class Session {
             }
             own = {
               workspace,
-              mode: msg.mode,
+              mode,
               revoke,
               active: () =>
                 canShare() &&
@@ -168,6 +203,7 @@ class Session {
 }
 
 type Ticket = {
+  signIn: string;
   workspace: WorkspaceId;
   direct: boolean;
   thing: string;
@@ -247,6 +283,7 @@ export default defineFacet((host) => {
             ctx,
           );
           tickets.set(id, {
+            signIn: who.signIn,
             workspace,
             direct,
             thing,

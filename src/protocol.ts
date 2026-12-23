@@ -34,7 +34,12 @@ function within(value: unknown, max: number, min = 0): value is number {
 // A client never selects RPC methods or raw argument arrays.
 export function parse(
   input: string,
-): Request | { type: "sharing"; mode: Sharing } | null {
+):
+  | Request
+  | { type: "sharing"; mode: Sharing }
+  | { type: "park"; token: string }
+  | { type: "restore"; token: string }
+  | null {
   if (input.length > 1048576) return null;
   let m;
   try {
@@ -43,6 +48,11 @@ export function parse(
     return null;
   }
   switch (m?.type) {
+    case "park":
+    case "restore":
+      if (typeof m.token === "string" && /^[a-f0-9]{64}$/.test(m.token))
+        return { type: m.type, token: m.token };
+      break;
     case "sharing":
       if (m.mode === "off" || m.mode === "read" || m.mode === "navigate")
         return { type: "sharing", mode: m.mode };

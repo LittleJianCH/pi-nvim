@@ -206,6 +206,7 @@ test(
     await access.waitFor();
     assert.equal(await toggle.count(), 0);
     if (session) {
+      await access.getByTitle("Editor fixture").waitFor();
       const off = button(/^Sharing off$|^关闭共享$/);
       assert.equal(await off.getAttribute("aria-pressed"), "true");
       // A pane or WebView can restore focus between pointerdown and click.
@@ -230,6 +231,22 @@ test(
       await badge.click();
       await button(/Read and navigate|读取与导航/).click();
       await panel.locator("button", { hasText: /PI ↗/ }).waitFor();
+      await p.evaluate(() =>
+        (
+          window as unknown as { switchEditorSession(): Promise<void> }
+        ).switchEditorSession(),
+      );
+      await panel.waitFor({ state: "hidden" });
+      await p.evaluate(() =>
+        (
+          window as unknown as { returnEditorSession(): void }
+        ).returnEditorSession(),
+      );
+      await p.locator('[data-pane-tab^="thing:"]').first().click();
+      await p.locator("[data-nvim-editor][data-ready=true]").waitFor();
+      await t.waitFor(async () =>
+        assert.equal(await panel.getAttribute("data-sharing"), "navigate"),
+      );
     } else {
       await access.getByText(/Sharing requires|仅限会话/).waitFor();
       await p.keyboard.press("Escape");
@@ -244,6 +261,12 @@ test(
     assert.equal(await panel.getAttribute("data-sharing"), "off");
     await p.keyboard.type("A!");
     await p.keyboard.press("Escape");
+    if (session) {
+      await badge.click();
+      await button(/^Read only$|^仅读取$/).click();
+      await access.waitFor({ state: "hidden" });
+      assert.equal(await panel.getAttribute("data-sharing"), "read");
+    }
     await p.reload();
     if (session) {
       await p.locator('[data-pane-tab^="thing:"]').first().click();
@@ -251,6 +274,7 @@ test(
     await p.locator("[data-nvim-editor][data-ready=true]").waitFor();
     await panel.locator("canvas").click({ position: { x: 8, y: 8 } });
     await ready();
+    assert.equal(await panel.getAttribute("data-sharing"), "off");
     await p.keyboard.type(":saveas check.txt");
     await p.keyboard.press("Enter");
     await t.waitFor(() =>
