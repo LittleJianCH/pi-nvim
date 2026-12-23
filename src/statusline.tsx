@@ -1,13 +1,14 @@
 import {useMessages} from '@earendil-works/pi-roam/v1/web';
 import {messages} from '../contract.ts';
 import {modeName,type EditorStatus} from './status.ts';
+import styles from '../editor.module.css';
 import css from './statusline.module.css';
 
 export function Statusline({value:s}:{value:EditorStatus}){
  const {t}=useMessages(messages);
  const mode=modeName(s.mode);
  return <div className={css.bar} data-nvim-status="">
-  <span className={css.mode} data-mode={mode}>{mode}</span>
+  <span className={`${css.mode} ${styles.chip}`} data-mode={mode}>{mode}</span>
   {s.branch&&<span className={css.branch} title={s.branch}>⑂ {s.branch}</span>}
   <span className={css.name} title={s.path}>{s.name||t('untitled')}</span>
   {s.modified&&<span className={css.dot} title={t('modified')}>●</span>}

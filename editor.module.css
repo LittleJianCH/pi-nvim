@@ -195,29 +195,59 @@
   background: var(--semantic-color-background-fill-ghost-neutral-hover);
   color: var(--semantic-color-text-primary);
 }
-.share {
-  display: grid;
-  gap: 8px;
-  border-block: 1px solid var(--semantic-color-border-secondary);
-  padding-block: 12px;
-}
-.share p,
-.hint {
-  margin: 0;
-  color: var(--semantic-color-text-secondary);
+.editor .chip {
+  border: 0;
   font: var(--semantic-typography-ui-tertiary);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  font-weight: 650;
+  border-radius: 4px;
+  padding: 2px 5px;
+  line-height: 14px;
+  color: var(--semantic-color-text-link);
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 .editor .badge {
   position: absolute;
   right: 32px;
-  bottom: 4px;
-  line-height: 18px;
-  font-size: 11px;
-  padding: 0 5px;
-  font-weight: 600;
-  color: var(--semantic-color-text-link);
-  background: var(--semantic-color-background-canvas);
+  bottom: 5px;
 }
-.editor:not([data-sharing="off"]) {
-  --nvim-controls: 75px;
+.editor[data-sharing="off"] .badge {
+  color: var(--semantic-color-text-secondary);
+}
+.editor .badge:is(:hover, [aria-expanded="true"]) {
+  background: color-mix(in srgb, currentColor 17%, transparent);
+}
+.editor[data-statusline="false"] .badge {
+  background-color: var(--semantic-color-background-canvas);
+  box-shadow: inset 0 0 0 20px color-mix(in srgb, currentColor 10%, transparent);
+}
+.settings.access {
+  gap: 2px;
+  padding: 6px;
+  width: min(246px, 100% - 12px);
+}
+.access strong,
+.access p,
+.access small {
+  margin: 0;
+  padding: 6px 8px;
+  font: var(--semantic-typography-ui-tertiary);
+  color: var(--semantic-color-text-secondary);
+}
+.access p {
+  border-top: 1px solid var(--semantic-color-border-secondary);
+  line-height: 1.5;
+}
+.access button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  text-align: left;
+  padding: 6px 8px;
+}
+.access button span {
+  width: 14px;
+  color: var(--semantic-color-text-link);
 }

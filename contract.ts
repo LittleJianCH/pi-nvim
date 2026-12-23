@@ -10,10 +10,11 @@ import { nvim } from "./plugin.ts";
 export const messages = nvim.messages({
   en: {
     title: "Neovim",
-    agent: "Agent bridge",
+    agent: "Agent access",
     conflict: "Another owner is already sharing this editor.",
-    share: "Share with session agents",
-    navigate: "Allow navigation",
+    off: "Sharing off",
+    read: "Read only",
+    navigate: "Read and navigate",
     notice:
       "Session agents can read unnamed buffers and ordinary buffers under the starting folder, including unsaved text, selections, diagnostics and diffs. Navigation also allows opening files. Results may appear in chat. Disconnecting ends access.",
     outside: "Sharing requires a session-local editor and agent permission.",
@@ -45,10 +46,11 @@ export const messages = nvim.messages({
   },
   "zh-Hans": {
     title: "Neovim",
-    agent: "Agent 连接",
+    agent: "Agent 访问权限",
     conflict: "另一位所有者正在共享此编辑器。",
-    share: "与本会话的 Agent 共享",
-    navigate: "允许导航",
+    off: "关闭共享",
+    read: "仅读取",
+    navigate: "读取与导航",
     notice:
       "可读取未命名及启动目录内的普通缓冲区，包括未保存内容、选区、诊断和差异。允许导航后还能打开目录内的文件。结果可能出现在聊天中。断开后授权失效。",
     outside: "仅限会话内的 Neovim 条目，且 Agent 需有相应权限。",

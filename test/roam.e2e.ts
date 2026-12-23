@@ -181,16 +181,49 @@ test(
     await bar.waitFor({ state: "hidden" });
     await toggle.check();
     await bar.waitFor();
-    const share = p.getByLabel(
-      /Share with session agents|与本会话的 Agent 共享/,
+    const badge = button(/Agent access:|Agent 访问权限:/);
+    const access = p.getByRole("dialog", {
+      name: /Agent access|Agent 访问权限/,
+    });
+    assert.equal(await access.count(), 0);
+    const chipStyle = (el: Element) => {
+      const s = getComputedStyle(el);
+      return [
+        s.fontSize,
+        s.fontWeight,
+        s.lineHeight,
+        s.padding,
+        s.borderRadius,
+        s.borderWidth,
+        s.height,
+      ];
+    };
+    assert.deepEqual(
+      await badge.evaluate(chipStyle),
+      await bar.getByText("NORMAL").evaluate(chipStyle),
     );
+    await badge.click();
+    await access.waitFor();
+    assert.equal(await toggle.count(), 0);
     if (session) {
-      assert.equal(await share.isChecked(), false);
-      await share.click();
-      await panel.locator("button", { hasText: /^Pi$/ }).waitFor();
-      await p.getByLabel(/Allow navigation|允许导航/).click();
-      await panel.locator("button", { hasText: /Pi ↗/ }).waitFor();
-    } else assert.equal(await share.count(), 0);
+      const off = button(/^Sharing off$|^关闭共享$/);
+      assert.equal(await off.getAttribute("aria-pressed"), "true");
+      await button(/^Read only$|^仅读取$/).click();
+      await access.waitFor({ state: "hidden" });
+      assert.equal(await panel.getAttribute("data-sharing"), "read");
+      await badge.click();
+      await off.click();
+      await access.waitFor({ state: "hidden" });
+      assert.equal(await panel.getAttribute("data-sharing"), "off");
+      await badge.click();
+      await button(/Read and navigate|读取与导航/).click();
+      await panel.locator("button", { hasText: /PI ↗/ }).waitFor();
+    } else {
+      await access.getByText(/Sharing requires|仅限会话/).waitFor();
+      await p.keyboard.press("Escape");
+    }
+    await access.waitFor({ state: "hidden" });
+    await button(/Editor settings|编辑器设置/).click();
     await p.getByLabel(/Match Pi Roam|跟随 Pi Roam/).uncheck();
     await p.getByLabel(/Match Pi Roam|跟随 Pi Roam/).check();
     await button(/Detach|断开/).click();

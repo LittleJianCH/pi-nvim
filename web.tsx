@@ -71,7 +71,32 @@ function Workbench({ held, thing }: Props) {
   const [sharing, setSharing] = useState<Sharing>("off");
   const [conflict, setConflict] = useState(false);
   const share = useRef<(mode: Sharing) => void>(() => {});
-  const [settings, setSettings] = useState(false);
+  const [panel, setPanel] = useState<"settings" | "agent" | null>(null);
+  const settings = panel === "settings";
+  const agent = panel === "agent";
+  const accessLabel = `${t("agent")}: ${t(sharing)}`;
+  const agentButton = useRef<HTMLButtonElement>(null);
+  const accessPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!agent) return;
+    accessPanel.current
+      ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+      ?.focus({ preventScroll: true });
+    const dismiss = (event: Event) => {
+      if (
+        event.target instanceof Node &&
+        !accessPanel.current?.contains(event.target) &&
+        !agentButton.current?.contains(event.target)
+      )
+        setPanel(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss, true);
+    };
+  }, [agent]);
   const [status, setStatus] = useState("");
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
     () => (sessionStorage.getItem(key) ? { ...options, resume: true } : null),
@@ -86,8 +111,8 @@ function Workbench({ held, thing }: Props) {
     localStorage.setItem("pinvim.editor.font", JSON.stringify(font));
     refresh.current();
   }, [font]);
-  function closeSettings() {
-    setSettings(false);
+  function closePanel() {
+    setPanel(null);
     area.current?.focus({ preventScroll: true });
   }
   const granted = !!use;
@@ -122,7 +147,7 @@ function Workbench({ held, thing }: Props) {
       disposed = true;
       sessionStorage.removeItem(key);
       setStatus(reason);
-      setSettings(false);
+      setPanel(null);
       start(null);
     }
     const send = (msg: Request) => {
@@ -218,6 +243,7 @@ function Workbench({ held, thing }: Props) {
         if (msg.type === "sharing") {
           setSharing(msg.mode);
           setConflict(!!msg.conflict);
+          if (!msg.conflict && accessPanel.current) closePanel();
         }
         if (msg.type === "redraw") {
           renderer.redraw(msg.events);
@@ -339,7 +365,7 @@ function Workbench({ held, thing }: Props) {
           <div
             ref={host}
             className={styles.screen}
-            onPointerDown={() => setSettings(false)}
+            onPointerDown={() => setPanel(null)}
           >
             <canvas ref={canvas} />
             <Overlays state={overlays} {...cell} />
@@ -353,22 +379,63 @@ function Workbench({ held, thing }: Props) {
           </div>
           {font.nativeBar && metadata && <Statusline value={metadata} />}
           {status && <output className={styles.status}>{status}</output>}
-          {sharing !== "off" && (
-            <button
-              className={styles.badge}
+          <button
+            ref={agentButton}
+            className={`${styles.chip} ${styles.badge}`}
+            aria-label={accessLabel}
+            title={accessLabel}
+            aria-expanded={agent}
+            aria-haspopup="dialog"
+            onClick={() => (agent ? closePanel() : setPanel("agent"))}
+            onKeyDown={(e) => {
+              if (agent && e.key === "Escape") closePanel();
+            }}
+          >
+            PI{sharing === "navigate" ? " ↗" : ""}
+          </button>
+          {agent && (
+            <div
+              ref={accessPanel}
+              role="dialog"
               aria-label={t("agent")}
-              title={t("agent")}
-              onClick={() => setSettings(true)}
+              className={`${styles.settings} ${styles.access}`}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") closePanel();
+              }}
             >
-              Pi{sharing === "navigate" ? " ↗" : ""}
-            </button>
+              <strong>{t("agent")}</strong>
+              {canShare ? (
+                <>
+                  {(["off", "read", "navigate"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      aria-pressed={sharing === mode}
+                      onClick={() =>
+                        sharing === mode ? closePanel() : share.current(mode)
+                      }
+                    >
+                      <span aria-hidden="true">
+                        {sharing === mode ? "✓" : ""}
+                      </span>
+                      {t(mode)}
+                    </button>
+                  ))}
+                  {conflict && <p role="alert">{t("conflict")}</p>}
+                  <p>{t("notice")}</p>
+                  <small title={options.cwd}>{options.cwd}</small>
+                </>
+              ) : (
+                <p>{t("outside")}</p>
+              )}
+            </div>
           )}
           <button
             aria-label={t("settings")}
             title={t("settings")}
             aria-expanded={settings}
             className={styles.trigger}
-            onClick={() => (settings ? closeSettings() : setSettings(true))}
+            onClick={() => (settings ? closePanel() : setPanel("settings"))}
           >
             <SettingsIcon />
           </button>
@@ -379,41 +446,11 @@ function Workbench({ held, thing }: Props) {
               className={styles.settings}
               onKeyDown={(e) => {
                 e.stopPropagation();
-                if (e.key === "Escape") closeSettings();
+                if (e.key === "Escape") closePanel();
               }}
             >
               <strong>{t("settings")}</strong>
               <small title={options.cwd}>{options.cwd}</small>
-              {canShare ? (
-                <div className={styles.share}>
-                  <label>
-                    {t("share")}
-                    <input
-                      type="checkbox"
-                      checked={sharing !== "off"}
-                      onChange={(e) =>
-                        share.current(e.target.checked ? "read" : "off")
-                      }
-                    />
-                  </label>
-                  <p>{t("notice")}</p>
-                  {conflict && <p role="alert">{t("conflict")}</p>}
-                  {sharing !== "off" && (
-                    <label>
-                      {t("navigate")}
-                      <input
-                        type="checkbox"
-                        checked={sharing === "navigate"}
-                        onChange={(e) =>
-                          share.current(e.target.checked ? "navigate" : "read")
-                        }
-                      />
-                    </label>
-                  )}
-                </div>
-              ) : (
-                <p className={styles.hint}>{t("outside")}</p>
-              )}
               <label>
                 {t("nativeBar")}
                 <input
@@ -462,13 +499,13 @@ function Workbench({ held, thing }: Props) {
                   onClick={() => {
                     sessionStorage.removeItem(key);
                     setStatus(t("detached"));
-                    setSettings(false);
+                    setPanel(null);
                     start(null);
                   }}
                 >
                   {t("detach")}
                 </button>
-                <button onClick={closeSettings}>{t("done")}</button>
+                <button onClick={closePanel}>{t("done")}</button>
               </footer>
             </div>
           )}
