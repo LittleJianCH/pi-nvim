@@ -1,6 +1,6 @@
 # Neovim
 
-在 Pi Roam 内直接编辑本机文件。插件启动真正的 Neovim，用 Canvas 绘制 Neovim Remote UI；不经过终端，也不要求在 `init.lua` 中安装配套插件。仅限 Pi 所有者使用。
+在 Pi Roam 内直接编辑本机文件。插件启动真正的 Neovim，用 Canvas 绘制代码网格，用 React 绘制命令行和补全菜单；不经过终端，也不要求在 `init.lua` 中安装配套插件。仅限 Pi 所有者使用。
 
 ## 安装
 
@@ -19,7 +19,9 @@
 
 - 默认读取服务端用户的 `init.lua`。勾选「使用干净配置启动」可用 `--clean -i NONE` 排查配置问题。启动参数只在创建新进程时生效。
 - 点击画布聚焦。试试 `:edit README.md`、`i`、`Esc`、`:w`。`Ctrl-V` 保留给 Vim；粘贴使用 `Cmd-V` 或浏览器支持的 `Ctrl-Shift-V`。鼠标行为由 Neovim 的 `mouse` 选项控制，可运行 `:set mouse=a`。
-- 「字体」可以设置等宽字体、字号和行高。Nerd Font 需安装在**浏览器所在设备**。启动选项和字体偏好保存在当前浏览器，文件内容不写入浏览器存储。
+- 在会话分栏中切换标签时，Neovim 视图保持挂载。鼠标移到编辑器上，点击右下角齿轮打开设置，可调整等宽字体、字号和行高。默认跟随 Pi Roam 深浅色外观，保留可读的语法颜色。取消「跟随 Pi Roam 主题」即可还原 Neovim 原始网格配色，无需重启，也不写入配置文件。
+- `:`、`/` 等命令行和标准补全列表使用网页组件绘制，操作仍由 Neovim 处理。可用 `:set wildoptions=pum wildmode=full` 后输入 `:set nu` 再按 Tab 体验补全。自绘浮窗的插件仍使用网格显示。
+- Nerd Font 需安装在**浏览器所在设备**。启动选项和字体偏好保存在当前浏览器，文件内容不写入浏览器存储。
 - **断开 ≠ 退出。** 每个条目为每位所有者保留一个进程，重新打开会恢复未保存的 buffer、窗口和撤销历史。同一编辑器只允许一个活动视图，新连接接管后旧视图断开。若需要两个独立实例，请创建两个条目。
 - `:qa` 正常退出，`:wqa` 保存全部并退出。断开后不会主动回收进程。**更新或停用插件、重启 Pi、删除条目前请先保存**，进程结束后不保证恢复。重连不会在旧进程消失时静默启动新实例。
 
@@ -27,7 +29,7 @@
 
 Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录的 Pi 所有者并具备条目 Admin 权限的人连接。不要运行不可信的可执行文件、项目配置或插件。仅支持 Pi 服务端本机，不会自动在 SSH 项目或远端机器上启动。没有 Agent 工具，也不拦截其他工具写盘。
 
-首版实现单网格 `ext_linegrid`，浮窗和补全由 Neovim 合成。浏览器保留快捷键可能无法转发；未提供终端图片协议、独立 GUI 多窗口或跨设备剪贴板同步。单次输入帧限制为 1 Mi 个 UTF-16 码元（含 JSON），超限会断开 UI。剪贴板复制依赖 Neovim 自身的 provider。已用 Chrome 自动化验证中文合成提交，原生候选窗位置和不同输入法仍需真机体验。
+使用 `ext_linegrid`、`ext_hlstate`、`ext_cmdline` 和 `ext_popupmenu`。标准补全列表为键盘操作，尚未支持鼠标点选。浏览器保留快捷键可能无法转发；未提供终端图片协议、独立 GUI 多窗口或跨设备剪贴板同步。单次输入帧限制为 1 Mi 个 UTF-16 码元（含 JSON），超限会断开 UI。剪贴板复制依赖 Neovim 自身的 provider。已用 Chrome 自动化验证中文合成提交，原生候选窗位置和不同输入法仍需真机体验。
 
 ## 开发与验证
 
@@ -36,6 +38,7 @@ npm ci
 npm run check       # TypeScript strict、Prettier、Pi Roam plugin check
 npm test            # 渲染、输入、协议与真实 Neovim 进程测试
 npm run test:e2e    # 需要 Google Chrome 和 nvim
+npm run test:session # 深色会话分栏、尺寸和切换标签回归测试
 ```
 
 设置 `NVIM_BIN` 指定 Neovim 绝对路径。找不到 `nvim` 时部分进程测试会跳过，端到端测试不会跳过。`ROAM_CLI` 可指定另一个版本的 `dist/pi-roam.js`。端到端测试用临时 `--dir` 和随机本机端口启动隔离的 Pi，安装插件，通过真实 Coding 页面创建条目，验证启动错误、IME、调整尺寸、断开、重连、刷新和写盘，最后停止测试 Pi。不要并行复用同一用户数据目录。
@@ -47,6 +50,8 @@ npm run test:e2e    # 需要 Google Chrome 和 nvim
 | `src/engine.ts` | 子进程、Msgpack-RPC、UI attach/detach |
 | `src/protocol.ts` | 浏览器消息类型、输入边界 |
 | `web.tsx`、`editor.module.css` | 启动面板、重连、尺寸与偏好 |
+| `src/overlays.tsx`、`src/overlay-state.ts` | 命令行、UTF-8 光标和补全列表 |
+| `src/theme.ts` | Pi 主题令牌和网格高亮映射 |
 | `src/renderer.ts`、`src/input.ts` | Canvas 增量绘制、键盘、输入法与鼠标 |
 
 协议参考：Neovim `:help ui-linegrid`、`:help api-ui`、`:help rpc`。修改本地来源后，在 Pi 的插件管理中应用更改前先保存编辑器中的文件。
