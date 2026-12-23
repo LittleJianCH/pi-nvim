@@ -195,3 +195,29 @@
   background: var(--semantic-color-background-fill-ghost-neutral-hover);
   color: var(--semantic-color-text-primary);
 }
+.share {
+  display: grid;
+  gap: 8px;
+  border-block: 1px solid var(--semantic-color-border-secondary);
+  padding-block: 12px;
+}
+.share p,
+.hint {
+  margin: 0;
+  color: var(--semantic-color-text-secondary);
+  font: var(--semantic-typography-ui-tertiary);
+}
+.editor .badge {
+  position: absolute;
+  right: 32px;
+  bottom: 4px;
+  line-height: 18px;
+  font-size: 11px;
+  padding: 0 5px;
+  font-weight: 600;
+  color: var(--semantic-color-text-link);
+  background: var(--semantic-color-background-canvas);
+}
+.editor:not([data-sharing="off"]) {
+  --nvim-controls: 75px;
+}

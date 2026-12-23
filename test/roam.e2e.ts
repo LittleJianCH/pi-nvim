@@ -40,6 +40,8 @@ test(
       "README.md",
       "plugin.ts",
       "server.ts",
+      "worker.ts",
+      "tools.ts",
       "web.tsx",
       "contract.ts",
       "editor.module.css",
@@ -179,11 +181,22 @@ test(
     await bar.waitFor({ state: "hidden" });
     await toggle.check();
     await bar.waitFor();
+    const share = p.getByLabel(
+      /Share with session agents|与本会话的 Agent 共享/,
+    );
+    if (session) {
+      assert.equal(await share.isChecked(), false);
+      await share.click();
+      await panel.locator("button", { hasText: /^Pi$/ }).waitFor();
+      await p.getByLabel(/Allow navigation|允许导航/).click();
+      await panel.locator("button", { hasText: /Pi ↗/ }).waitFor();
+    } else assert.equal(await share.count(), 0);
     await p.getByLabel(/Match Pi Roam|跟随 Pi Roam/).uncheck();
     await p.getByLabel(/Match Pi Roam|跟随 Pi Roam/).check();
     await button(/Detach|断开/).click();
     await open.click();
     await ready();
+    assert.equal(await panel.getAttribute("data-sharing"), "off");
     await p.keyboard.type("A!");
     await p.keyboard.press("Escape");
     await p.reload();

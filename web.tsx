@@ -16,7 +16,7 @@ import { Overlays } from "./src/overlays.tsx";
 import { watchTheme } from "./src/theme.ts";
 import { Renderer } from "./src/renderer.ts";
 import { bindInput } from "./src/input.ts";
-import type { Frame, Options, Request } from "./src/protocol.ts";
+import type { Frame, Options, Request, Sharing } from "./src/protocol.ts";
 import styles from "./editor.module.css";
 
 export default defineFacet((_host, self) => {
@@ -67,6 +67,10 @@ function Workbench({ held, thing }: Props) {
   const [overlays, setOverlays] = useState(() => new OverlayState());
   const [cell, setCell] = useState({ cellWidth: 8, cellHeight: 21 });
   const [metadata, setMetadata] = useState<EditorStatus>();
+  const [canShare, setCanShare] = useState(false);
+  const [sharing, setSharing] = useState<Sharing>("off");
+  const [conflict, setConflict] = useState(false);
+  const share = useRef<(mode: Sharing) => void>(() => {});
   const [settings, setSettings] = useState(false);
   const [status, setStatus] = useState("");
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
@@ -89,6 +93,9 @@ function Workbench({ held, thing }: Props) {
   const granted = !!use;
   useEffect(() => {
     if (!granted || !target) return;
+    setSharing("off");
+    setCanShare(false);
+    setConflict(false);
     const el = host.current!,
       text = area.current!;
     function takeFocus() {
@@ -121,6 +128,10 @@ function Workbench({ held, thing }: Props) {
     const send = (msg: Request) => {
       if (ready && ws?.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify(msg));
+    };
+    share.current = (mode) => {
+      if (ready && ws?.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({ type: "sharing", mode }));
     };
     const renderer = new Renderer(canvas.current!, (x, y) => {
       text.style.left = `var(--nvim-ime-x, ${x}px)`;
@@ -200,6 +211,14 @@ function Workbench({ held, thing }: Props) {
       ws.onmessage = (e) => {
         if (disposed) return;
         const msg: Frame = JSON.parse(e.data);
+        if (msg.type === "eligibility") {
+          setCanShare(msg.canShare);
+          if (!msg.canShare) setSharing("off");
+        }
+        if (msg.type === "sharing") {
+          setSharing(msg.mode);
+          setConflict(!!msg.conflict);
+        }
         if (msg.type === "redraw") {
           renderer.redraw(msg.events);
           overlay.redraw(msg.events);
@@ -215,6 +234,7 @@ function Workbench({ held, thing }: Props) {
           retries = 0;
           setStatus("");
           setOptions(msg.options);
+          setCanShare(msg.canShare);
           localStorage.setItem(key, JSON.stringify(msg.options));
           sessionStorage.setItem(key, "open");
           resize();
@@ -234,6 +254,8 @@ function Workbench({ held, thing }: Props) {
       ws.onclose = (e) => {
         if (disposed) return;
         ready = false;
+        setCanShare(false);
+        setSharing("off");
         if ((e.code < 4000 || e.code === 4010) && retries++ < 3) {
           setStatus(t("retry"));
           timer = window.setTimeout(open, 500 * 2 ** retries);
@@ -248,6 +270,7 @@ function Workbench({ held, thing }: Props) {
     open();
     return () => {
       disposed = true;
+      share.current = () => {};
       window.clearTimeout(timer);
       ws?.close();
       observer.disconnect();
@@ -263,6 +286,7 @@ function Workbench({ held, thing }: Props) {
   return (
     <section
       data-nvim-editor=""
+      data-sharing={sharing}
       data-statusline={!!(target && font.nativeBar && metadata)}
       data-ready={!!target && !status}
       data-main-foot={target ? "" : undefined}
@@ -329,6 +353,16 @@ function Workbench({ held, thing }: Props) {
           </div>
           {font.nativeBar && metadata && <Statusline value={metadata} />}
           {status && <output className={styles.status}>{status}</output>}
+          {sharing !== "off" && (
+            <button
+              className={styles.badge}
+              aria-label={t("agent")}
+              title={t("agent")}
+              onClick={() => setSettings(true)}
+            >
+              Pi{sharing === "navigate" ? " ↗" : ""}
+            </button>
+          )}
           <button
             aria-label={t("settings")}
             title={t("settings")}
@@ -350,6 +384,36 @@ function Workbench({ held, thing }: Props) {
             >
               <strong>{t("settings")}</strong>
               <small title={options.cwd}>{options.cwd}</small>
+              {canShare ? (
+                <div className={styles.share}>
+                  <label>
+                    {t("share")}
+                    <input
+                      type="checkbox"
+                      checked={sharing !== "off"}
+                      onChange={(e) =>
+                        share.current(e.target.checked ? "read" : "off")
+                      }
+                    />
+                  </label>
+                  <p>{t("notice")}</p>
+                  {conflict && <p role="alert">{t("conflict")}</p>}
+                  {sharing !== "off" && (
+                    <label>
+                      {t("navigate")}
+                      <input
+                        type="checkbox"
+                        checked={sharing === "navigate"}
+                        onChange={(e) =>
+                          share.current(e.target.checked ? "navigate" : "read")
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              ) : (
+                <p className={styles.hint}>{t("outside")}</p>
+              )}
               <label>
                 {t("nativeBar")}
                 <input
