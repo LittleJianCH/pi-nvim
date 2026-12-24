@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   writeFileSync,
+  mkdirSync,
+  realpathSync,
   cpSync,
   mkdtempSync,
   rmSync,
@@ -41,6 +43,7 @@ test(
       "plugin.ts",
       "server.ts",
       "worker.ts",
+      "machine.ts",
       "tools.ts",
       "web.tsx",
       "contract.ts",
@@ -50,7 +53,34 @@ test(
       "node_modules/@msgpack",
     ])
       cpSync(f, join(tmp, "plugin", f), { recursive: true });
-    const session = !!process.env.TEST_SESSION;
+    const machine = !!process.env.TEST_MACHINE;
+    const session = machine || !!process.env.TEST_SESSION;
+    if (machine) {
+      // Both ends of the test use the same temporary XDG root. Don't read or
+      // write real configuration even if the test Pi filters its environment.
+      const config = realpathSync(tmp);
+      mkdirSync(join(config, "nvim"));
+      writeFileSync(
+        join(config, "nvim/init.lua"),
+        `vim.fn.writefile({vim.env.NVIM_APPNAME},vim.env.XDG_CONFIG_HOME..'/loaded')`,
+      );
+      function patch(file: string, from: string, to: string) {
+        const path = join(tmp, "plugin/src", file);
+        const code = readFileSync(path, "utf8");
+        assert.ok(code.includes(from));
+        writeFileSync(path, code.replace(from, to));
+      }
+      patch(
+        "config-sync.ts",
+        "process.env.XDG_CONFIG_HOME ||",
+        JSON.stringify(config) + " ||",
+      );
+      patch(
+        "machine-worker.ts",
+        "...(command.env && { env: command.env }),",
+        `env:{...command.env,XDG_CONFIG_HOME:${JSON.stringify(config)},XDG_STATE_HOME:${JSON.stringify(config + "/state")}},`,
+      );
+    }
     if (session) {
       cpSync("test/session-fixture.ts", join(tmp, "plugin/session-fixture.ts"));
       const web = join(tmp, "plugin/web.tsx");
@@ -98,9 +128,17 @@ test(
         .click();
     }
     await p.getByText("Neovim", { exact: true }).first().click();
-    await p.getByLabel(/Working directory|工作目录/).fill(tmp);
+    if (machine) {
+      await p.getByLabel(/Follow session machine/).check();
+      await p.locator("[data-nvim-editor] select").selectOption("synced");
+      await button(/^Sync configuration$/).click();
+      await p.getByText("init.lua", { exact: true }).waitFor();
+      await button(/^Confirm sync$/).click();
+      await p.getByText(/Configuration synced/).waitFor();
+      await button(/^Done$/).click();
+    } else await p.getByLabel(/Working directory|工作目录/).fill(tmp);
     await p.getByLabel(/Neovim executable|可执行文件/).fill(nvim);
-    await p.getByRole("checkbox").last().check();
+    if (!machine) await p.getByRole("checkbox").last().check();
     const open = button(/Open Neovim|打开 Neovim/i);
     const ready = async () => {
       await p.waitForFunction(
@@ -113,10 +151,25 @@ test(
       .getByLabel(/Neovim executable|可执行文件/)
       .fill(join(tmp, "missing-nvim"));
     await open.click();
-    await p.getByText(/ENOENT/).waitFor();
+    await p.getByText(/ENOENT|No such file/).waitFor();
     await p.getByLabel(/Neovim executable|可执行文件/).fill(nvim);
     await open.click();
     await ready();
+    if (machine) {
+      await t.waitFor(() =>
+        assert.equal(readFileSync(join(tmp, "loaded"), "utf8"), "pi-nvim\n"),
+      );
+      const machineButton = p.locator("[data-nvim-status] [data-nvim-machine]");
+      await machineButton.click();
+      await button(/^Sync configuration$/).click();
+      await p.getByText("init.lua", { exact: true }).waitFor();
+      await button(/^Cancel$/).click();
+      await ready();
+      await p.keyboard.press("Control+Shift+u");
+      await p.getByText("init.lua", { exact: true }).waitFor();
+      await button(/^Cancel$/).click();
+      await ready();
+    }
     if (session) {
       const body = p
         .locator("[data-pane-body] [data-nvim-editor]")
@@ -165,16 +218,19 @@ test(
     await t.waitFor(async () =>
       assert.notEqual((await canvas.boundingBox())?.width, before?.width),
     );
-    const size = await panel.boundingBox();
-    const grid = await canvas.boundingBox();
-    assert.ok(
-      grid &&
-        size &&
-        size.height > 400 &&
-        size.height - grid.height - (await bar.boundingBox())!.height < 22 &&
-        size.width - grid.width < 12,
-      JSON.stringify({ grid, size }),
-    );
+    await t.waitFor(async () => {
+      const size = await panel.boundingBox();
+      const grid = await canvas.boundingBox();
+      assert.ok(
+        grid &&
+          size &&
+          size.height > 400 &&
+          Math.abs(size.y - grid.y) < 1 &&
+          size.height - grid.height - (await bar.boundingBox())!.height < 22 &&
+          size.width - grid.width < 12,
+        JSON.stringify({ grid, size }),
+      );
+    });
     await button(/Editor settings|编辑器设置/).click();
     const toggle = p.getByLabel(/Pi Roam statusline|Pi Roam 原生状态栏/);
     await toggle.uncheck();
@@ -275,7 +331,9 @@ test(
     await panel.locator("canvas").click({ position: { x: 8, y: 8 } });
     await ready();
     assert.equal(await panel.getAttribute("data-sharing"), "off");
-    await p.keyboard.type(":saveas check.txt");
+    await p.keyboard.type(
+      machine ? `:saveas ${tmp}/check.txt` : ":saveas check.txt",
+    );
     await p.keyboard.press("Enter");
     await t.waitFor(() =>
       assert.equal(

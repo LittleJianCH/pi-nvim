@@ -1,11 +1,11 @@
 # Neovim
 
-在 Pi Roam 内直接编辑本机文件。插件启动真正的 Neovim，用 Canvas 绘制代码网格，用 React 绘制命令行和补全菜单；不经过终端，也不要求在 `init.lua` 中安装配套插件。仅 Pi 所有者可操作界面；可按会话授权 Agent 读取和导航。
+在 Pi Roam 内编辑本机或当前会话机器上的文件。插件启动真正的 Neovim，用 Canvas 绘制代码网格，用 React 绘制命令行和补全菜单；不经过终端，也不要求在 `init.lua` 中安装配套插件。仅 Pi 所有者可操作界面；可按会话授权 Agent 读取和导航。
 
 ## 安装
 
-1. 在 **运行 Pi Roam 服务的机器** 上安装 Neovim（macOS 可用 `brew install neovim`）。运行 `which nvim` 记下完整路径。浏览器客户端不需要安装 Neovim。
-2. 在仓库目录用 Node.js ≥ 26.15.1 运行 `npm ci`。使用 Pi Roam 的插件管理添加本地来源，选择本仓库目录，应用更改。也可以使用管理目标 Pi 的 CLI：
+1. 在 **运行编辑器的目标机器** 上安装 Neovim（macOS 可用 `brew install neovim`）。运行 `which nvim` 记下完整路径。浏览器客户端不需要安装 Neovim。
+2. 在仓库目录用 Node.js ≥ 26.15.1 运行 `npm ci`。使用 Pi Roam ≥ 1.11 的插件管理添加本地来源，选择本仓库目录，应用更改。也可以使用管理目标 Pi 的 CLI：
 
    ```sh
    pi-roam plugin install "$PWD"
@@ -13,11 +13,23 @@
 
    使用 **独立安装的 Pi Roam**，不要从本仓库的 `node_modules` 启动目标 Pi 再把本仓库装进它自己。Pi 会拒绝包含其内置插件目录的来源。仅安装你信任的源代码。
 3. 在「编程」中点击「新建」旁的更多菜单 →「新建条目…」→ **Neovim**。也可以在有管理员权限的项目中添加此条目。
-4. 输入项目目录（例如 `~/Developer/my-project`）和 Neovim 路径，点击「打开 Neovim」。工作目录默认为服务端用户的家目录，不会跟随聊天会话自动切换。若出现 `ENOENT`，请检查目录是否存在，尝试填写 `which nvim` 的绝对路径。GUI 启动的 Pi 不一定继承终端的 `PATH`。
+4. 输入项目目录（例如 `~/Developer/my-project`）和 Neovim 路径，点击「打开 Neovim」。直接在此设备启动时默认使用服务端用户的家目录；远程开发见下节。若出现 `ENOENT`，请检查目录是否存在，尝试填写 `which nvim` 的绝对路径。GUI 启动的 Pi 不一定继承终端的 `PATH`。
+
+## 会话机器与配置同步（v0.4）
+
+1. 在 Pi Roam 配置 SSH Machine，并将会话的工作位置设为该机器上的项目目录。**在该会话内新建** Neovim 条目。需要已登录的 Pi 所有者、编辑器 Admin、目标 Machine 的 Use 权限，以及会话 Worker 对机器的 Work 权限。上级项目继承的编辑器仍走本机模式。
+2. 确认「跟随会话的机器和工作目录」显示的机器、路径。远程会话默认跟随；本机会话也可手动勾选以走 Machine 通道。Neovim 路径是目标机器的 `nvim` 或绝对路径。Pi Roam Worker 必须已连接，目标需支持 `MachineProcesses`；失败不会自动改在本机执行。
+3. 选择「目标机器原有配置」、干净配置，或「从本机同步的配置」。首次使用同步配置时，先按「同步配置」，检查文件列表和目标，确认后再打开。运行中在同步模式下按 **⌘⇧U / Ctrl+Shift+U** 或点击底栏机器名 →「同步配置」，确认后更新；不会自动重启。保存并 `:qa` 后重新启动以完整加载新配置。
+4. 底栏显示实际机器，悬停或点击可查看完整工作目录。已启动的实例不会随位置切换迁移。浏览器断开可重连仍存活的进程；**Worker 退出、Work 撤销或 SSH/pi-env 连接中断可能终止进程，未保存内容可能丢失**。重启不是恢复。聚焦编辑区时，普通模式下对未修改的普通缓冲区执行 `:checktime %`，遵守 Neovim 的 `autoread` 设置。
+
+同步为手动单向全量快照，从 **Pi 服务端** 的 `$XDG_CONFIG_HOME/nvim`（默认 `~/.config/nvim`，不是浏览器所在设备）到目标机器的 `$XDG_CONFIG_HOME/pi-nvim`。仅同步模式设置 `NVIM_APPNAME=pi-nvim`；Machine 模式同时设置 `PI_NVIM=1` 和 `PI_NVIM_REMOTE=1`。直接运行 `nvim` 的配置不变。插件、LSP、Treesitter 等需在目标端安装；路径应使用 `vim.fn.stdpath()`。硬编码路径和用户配置执行的写入不受此隔离保护。
+
+- 目标需要 Python 3，原子更新依赖 Linux `renameat2` 或 macOS `renamex_np`。先在同一文件系统暂存；仅替换 pi-nvim 管理且内容未变的目录。已有未托管目录或远端修改（包括插件改写锁文件）会拒绝覆盖。请先自行比较、备份和移走冲突目录。更新会移除本次快照中已不存在的受管文件；没有版本历史或反向同步。
+- 限 2,048 个文件、8 MiB 内容。不跟随符号链接，配置根目录须为真实目录。跳过 `.git`、`.env`、常见密钥文件和 `local.lua` 等。可在配置目录创建 `.pi-nvimignore`，每行一个 glob，如 `lua/personal/**`、`*.private.lua`，`#` 开头为注释。文件名过滤**不能识别嵌入 Lua 的凭据**，请先检查内容，仅向可信机器发送。预览两分钟有效，确认发送的是预览时的快照。
 
 ## 使用
 
-- 默认读取服务端用户的 `init.lua`。勾选「使用干净配置启动」可用 `--clean -i NONE` 排查配置问题。启动参数只在创建新进程时生效。
+- 默认读取目标机器用户的 `init.lua`。勾选「使用干净配置启动」可用 `--clean -i NONE` 排查配置问题。启动参数只在创建新进程时生效。
 - 点击画布聚焦。试试 `:edit README.md`、`i`、`Esc`、`:w`。`Ctrl-V` 保留给 Vim；粘贴使用 `Cmd-V` 或浏览器支持的 `Ctrl-Shift-V`。鼠标行为由 Neovim 的 `mouse` 选项控制，可运行 `:set mouse=a`。
 - 在会话分栏中切换标签时，Neovim 视图保持挂载。鼠标移到编辑器上，点击右下角齿轮打开设置，可调整等宽字体、字号和行高。默认跟随 Pi Roam 深浅色外观，保留可读的语法颜色。取消「跟随 Pi Roam 主题」即可还原 Neovim 原始网格配色，无需重启，也不写入配置文件。
 - 默认启用「Pi Roam 原生状态栏」。底部显示模式、当前文件名、未保存标记、只读状态、Visual 选区行数、错误/警告数、行号与屏幕列。宽度足够时还会显示文件类型、编码、光标所在行的百分比和可用的 `gitsigns` 分支。点击右下角齿轮关闭此项可恢复 Neovim 自带的状态栏（包括 lualine）。此功能只在当前进程内注册事件，向浏览器发送元数据而非选中内容，本身不会向 Agent 共享内容。
@@ -38,7 +50,7 @@
 
 ## 权限与限制
 
-Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录的 Pi 所有者并具备条目 Admin 权限的人连接。不要运行不可信的可执行文件、项目配置或插件。仅支持 Pi 服务端本机，不会自动在 SSH 项目或远端机器上启动。Agent 连接不暴露任意命令、按键、Lua 或 RPC，也不拦截其他工具写盘。
+Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录的 Pi 所有者并具备条目 Admin 权限的人连接。不要运行不可信的可执行文件、项目配置或插件。会话 Machine 模式通过 Pi Roam Worker 运行 `nvim --embed`，不自行管理 SSH，也不复制项目文件。当前面向 POSIX 目标。Agent 连接不暴露任意命令、按键、Lua 或 RPC，也不拦截其他工具写盘。
 
 使用 `ext_linegrid`、`ext_hlstate`、`ext_cmdline` 和 `ext_popupmenu`。标准补全列表为键盘操作，尚未支持鼠标点选。浏览器保留快捷键可能无法转发；未提供终端图片协议、独立 GUI 多窗口或跨设备剪贴板同步。单次输入帧限制为 1 Mi 个 UTF-16 码元（含 JSON），超限会断开 UI。剪贴板复制依赖 Neovim 自身的 provider。已用 Chrome 自动化验证中文合成提交，原生候选窗位置和不同输入法仍需真机体验。
 
@@ -50,6 +62,7 @@ npm run check       # TypeScript strict、Prettier、Pi Roam plugin check
 npm test            # 渲染、输入、协议、真实 Neovim 和 Pi 会话 Agent 测试
 npm run test:e2e    # 需要 Google Chrome 和 nvim
 npm run test:session # 深色会话分栏、尺寸和切换标签回归测试
+npm run test:machine # 此设备的真实 Machine 通道、隔离配置、同步快捷键和写盘；不代表已验证 SSH
 ```
 
 设置 `NVIM_BIN` 指定 Neovim 绝对路径。找不到 `nvim` 时部分进程测试会跳过，端到端测试不会跳过。`ROAM_CLI` 可指定另一个版本的 `dist/pi-roam.js`。端到端测试用临时 `--dir` 和随机本机端口启动隔离的 Pi，安装插件，通过真实 Coding 页面创建条目，验证启动错误、IME、调整尺寸、断开、重连、刷新和写盘，最后停止测试 Pi。不要并行复用同一用户数据目录。
@@ -60,7 +73,9 @@ npm run test:session # 深色会话分栏、尺寸和切换标签回归测试
 | `server.ts` | 单次签名连接、权限跟踪、实例和视图切换 |
 | `worker.ts`、`tools.ts` | 会话工具注册与共享编辑器发现 |
 | `src/access.ts`、`src/bridge.ts`、`src/bridge-lua.ts` | 授权校验、请求白名单和固定 Neovim 操作 |
-| `src/engine.ts` | 子进程、Msgpack-RPC、UI attach/detach |
+| `src/engine.ts`、`src/transport.ts` | 本机 / Machine 进程、Msgpack-RPC、UI attach/detach |
+| `machine.ts`、`src/machine-server.ts`、`src/machine-worker.ts` | Worker 会话权限、进程队列和二进制管道转发 |
+| `src/config-sync.ts` | 本机配置快照与目标端隔离安装 |
 | `src/protocol.ts` | 浏览器消息类型、输入边界 |
 | `web.tsx`、`editor.module.css` | 启动面板、重连、尺寸与偏好 |
 | `src/overlays.tsx`、`src/overlay-state.ts` | 命令行、UTF-8 光标和补全列表 |

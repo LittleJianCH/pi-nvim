@@ -55,8 +55,19 @@ async function sharedEditors(ctx: Ctx<PiRoamPrincipal>, requested?: ThingId) {
       { request: JSON.stringify({ tool: "status" }) },
       ctx,
     );
-    if (JSON.parse(status.result)?.shared === true)
-      shared.push({ editor: row.thing, name: row.name, agent });
+    const info = JSON.parse(status.result);
+    if (info?.shared === true)
+      shared.push({
+        editor: row.thing,
+        name: row.name,
+        agent,
+        ...(info.machine
+          ? {
+              machine: info.machine as string,
+              machineName: info.machineName as string,
+            }
+          : {}),
+      });
   }
   return shared;
 }
@@ -122,13 +133,20 @@ export function editorTools() {
       description: "List Neovim editors currently shared in this session.",
       parameters: obj({}),
       structuredOutputSchema: obj({
-        editors: arr(obj({ editor: ThingId, name: str() })),
+        editors: arr(
+          obj({
+            editor: ThingId,
+            name: str(),
+            machine: opt(str()),
+            machineName: opt(str()),
+          }),
+        ),
       }),
       replay: "safe",
       execute: (_args, _api, context) =>
         chord(async (ctx) => {
           const editors = (await sharedEditors(ctx)).map(
-            ({ editor, name }) => ({ editor, name }),
+            ({ agent: _, ...details }) => details,
           );
           return answered({ editors });
         }, context),

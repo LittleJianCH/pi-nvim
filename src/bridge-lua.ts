@@ -1,6 +1,13 @@
 // Data travels as msgpack arguments, never interpolated into Lua or Ex.
+export const machineRootLua = String.raw`
+local uv = vim.uv
+local root = assert(uv.fs_realpath('.'))
+local sec, usec = uv.gettimeofday()
+return {root, sec * 1000 + usec / 1000}
+`;
+
 export const bridgeLua = String.raw`
-local root, r, deadline = ...
+local root, r, deadline, remote = ...
 local api, uv, fn = vim.api, vim.uv, vim.fn
 local sec, usec = uv.gettimeofday()
 assert(sec * 1000 + usec / 1000 < deadline, 'Expired bridge request')
@@ -123,6 +130,8 @@ if tool == 'quickfix' then
 end
 local line, column = positive(r.line or (tool == 'open' and 1)), positive(r.column or 1)
 if tool == 'open' then
+  assert(inside(r.path) and not r.path:find('%c'), 'Invalid file path')
+  if remote then r.path = assert(uv.fs_realpath(r.path), 'Cannot resolve file') end
   assert(file(r.path,false) and uv.fs_realpath(r.path)==r.path, 'Expected a file within editor root')
   assert(uv.fs_stat(r.path).size <= 8*1024*1024, 'File too large')
   assert(vim.bo[b].bufhidden == '' or vim.bo[b].bufhidden == 'hide', 'Cannot safely hide buffer')

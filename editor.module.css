@@ -55,13 +55,15 @@
 .editor button:hover {
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
-.launch button {
+.launch > button[type="submit"],
+.review footer button:nth-child(2) {
   background: #236046;
   color: white;
   padding: 10px;
   font-weight: 600;
 }
-.launch button:hover {
+.launch > button[type="submit"]:hover,
+.review footer button:nth-child(2):hover {
   background: #194931;
 }
 .screen {
@@ -250,4 +252,82 @@
 .access button span {
   width: 14px;
   color: var(--semantic-color-text-link);
+}
+.launch label {
+  overflow-wrap: anywhere;
+}
+.launch select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  background: var(--semantic-color-background-surface);
+  color: inherit;
+  border: 1px solid var(--semantic-color-border-secondary);
+  border-radius: 6px;
+  font: inherit;
+  padding: 9px;
+}
+.launch input[readonly],
+.editor button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.editor .machine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 30%;
+  min-width: 18px;
+  padding: 2px;
+  border: 0;
+  color: var(--semantic-color-text-secondary);
+  font: var(--semantic-typography-ui-tertiary);
+}
+.machine svg {
+  flex: none;
+}
+.machine bdi {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.machineInfo {
+  overflow-wrap: anywhere;
+}
+.editor[data-statusline="false"] .machine {
+  position: absolute;
+  bottom: 4px;
+  right: 78px;
+  background: var(--semantic-color-background-canvas);
+}
+.review {
+  width: min(440px, 85vw);
+  padding: 20px;
+  background: var(--semantic-color-background-surface);
+  color: var(--semantic-color-text-primary);
+  border: 1px solid var(--semantic-color-border-secondary);
+  border-radius: 12px;
+  font: var(--semantic-typography-ui-secondary);
+  overflow-wrap: anywhere;
+}
+.review::backdrop {
+  background: #0006;
+}
+.review p {
+  margin: 12px 0;
+}
+.review ul {
+  max-height: 38vh;
+  overflow: auto;
+  padding: 12px;
+  list-style: none;
+  white-space: pre-wrap;
+  font: 12px/1.6 monospace;
+  background: var(--semantic-color-background-canvas);
+}
+.review footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
 }

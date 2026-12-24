@@ -13,9 +13,17 @@ export type Input =
     };
 export type Request =
   | Input
+  | { type: "focus" }
   | { type: "statusline"; enabled: boolean }
   | { type: "resize"; cols: number; rows: number };
-export type Options = { cwd: string; binary: string; clean: boolean };
+export type Options = {
+  machine?: string;
+  label?: string;
+  synced?: boolean;
+  cwd: string;
+  binary: string;
+  clean: boolean;
+};
 export type Frame =
   | { type: "eligibility"; canShare: boolean }
   | { type: "statusline"; value: EditorStatus }
@@ -57,6 +65,8 @@ export function parse(
       if (m.mode === "off" || m.mode === "read" || m.mode === "navigate")
         return { type: "sharing", mode: m.mode };
       break;
+    case "focus":
+      return { type: "focus" };
     case "statusline":
       if (typeof m.enabled === "boolean")
         return { type: "statusline", enabled: m.enabled };

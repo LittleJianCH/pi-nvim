@@ -160,6 +160,7 @@ test(
         thing,
       });
       assert.equal(withTicks(editor, "use"), undefined);
+      assert.equal(withTicks(editor, "remote"), undefined);
       const agent = withTicks(editor, "agent");
       assert.ok(agent);
       await assert.rejects(

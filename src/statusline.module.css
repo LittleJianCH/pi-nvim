@@ -12,3 +12,5 @@
 @container (width < 530px){.encoding,.branch{display:none}}
 @container (width < 325px){.progress,.filetype{display:none}}
 @container (width < 280px){.error,.warning,.space{display:none}}
+@container (width < 320px){.bar [data-nvim-machine] bdi{display:none}}
+@container (width < 220px){.bar:has([data-nvim-machine]){gap:5px}}

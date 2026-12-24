@@ -9,7 +9,13 @@ import {
   useWorkspace,
   type ThingViewProps,
 } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { Editor, view, messages } from "./contract.ts";
 import { OverlayState } from "./src/overlay-state.ts";
 import { Overlays } from "./src/overlays.tsx";
@@ -85,12 +91,145 @@ function SessionName({ workspace }: Pick<Props, "workspace">) {
     </small>
   );
 }
+type SessionTarget = {
+  machine: string;
+  label: string;
+  folder: string;
+  local: boolean;
+  pinned: boolean;
+};
+
+function ConfigSync({
+  held,
+  machine,
+  label,
+  running = false,
+  trigger,
+}: Pick<Props, "held"> & {
+  machine: string;
+  label: string;
+  running?: boolean;
+  trigger?: Ref<() => void>;
+}) {
+  const { t } = useMessages(messages);
+
+  const { overlap } = useAction(held);
+  const remote = held.can.remote;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [preview, setPreview] = useState<{ files: string[]; token: string }>();
+  const [notice, setNotice] = useState("");
+  const [sending, setSending] = useState(false);
+  const request = useRef(0);
+  async function review() {
+    if (!remote || dialog.current?.open) return;
+    const id = ++request.current;
+    setNotice("");
+    setPreview(undefined);
+    dialog.current?.showModal();
+    try {
+      const result = await overlap((ctx) => remote.preview({ machine }, ctx));
+      if (request.current !== id) return;
+      if (result.kind === "failed") setNotice(result.error);
+      else setPreview(result.value);
+    } catch (err) {
+      if (request.current === id) setNotice(String(err));
+    }
+  }
+  async function confirm() {
+    if (!remote || !preview || sending) return;
+    const { token } = preview;
+    setSending(true);
+    setPreview(undefined);
+    try {
+      const result = await overlap((ctx) =>
+        remote.sync({ machine, token }, ctx),
+      );
+      setNotice(result.kind === "failed" ? result.error : t("success"));
+    } catch (err) {
+      setNotice(String(err));
+    } finally {
+      setSending(false);
+    }
+  }
+  useImperativeHandle(trigger, () => review);
+  if (!remote) return null;
+  return (
+    <>
+      {!running && (
+        <button type="button" onClick={review}>
+          {t("sync")}
+        </button>
+      )}
+      <dialog
+        ref={dialog}
+        className={styles.review}
+        aria-label={t("preview")}
+        onCancel={(e) => {
+          if (sending) e.preventDefault();
+        }}
+        onClose={() => {
+          if (dialog.current?.open) return;
+          request.current++;
+          setPreview(undefined);
+        }}
+      >
+        <strong>{t("preview")}</strong>
+        <p>
+          {t("destination")}: <bdi>{label || machine}</bdi>
+        </p>
+        {preview ? (
+          <>
+            <p>{t("warning")}</p>
+            <ul>
+              {preview.files.map((file) => (
+                <li key={file}>
+                  <bdi>{file}</bdi>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <output>{notice || t(sending ? "sending" : "loading")}</output>
+        )}
+        <footer>
+          <button
+            type="button"
+            disabled={sending}
+            onClick={() => dialog.current?.close()}
+          >
+            {notice ? t("done") : t("cancel")}
+          </button>
+          {preview && (
+            <button
+              type="button"
+              disabled={!preview.files.length}
+              onClick={confirm}
+            >
+              {t("confirm")}
+            </button>
+          )}
+        </footer>
+      </dialog>
+    </>
+  );
+}
+
 function Workbench({ held, thing, workspace }: Props) {
   const { t } = useMessages(messages);
   const key = `pinvim.editor.${thing}`;
   const { overlap } = useAction(held);
   const use = held.can.use;
-  const [options, setOptions] = useState(() => load(key, defaults));
+  const r = t;
+  const remote = held.can.remote;
+  const [options, setOptions] = useState<Options>(() => load(key, defaults));
+  const [local, setLocal] = useState<Options>(() =>
+    options.machine ? defaults : options,
+  );
+  const [session, setSession] = useState<SessionTarget>();
+  const [lookupError, setLookupError] = useState("");
+  const [follow, setFollow] = useState<boolean>();
+  const [draft, setDraft] = useState<Options>();
+  const syncConfig = useRef<() => void>(null);
   const [font, setFont] = useState(() =>
     load("pinvim.editor.font", initialFont),
   );
@@ -101,22 +240,30 @@ function Workbench({ held, thing, workspace }: Props) {
   const [sharing, setSharing] = useState<Sharing>("off");
   const [conflict, setConflict] = useState(false);
   const share = useRef<(mode: Sharing) => void>(() => {});
-  const [panel, setPanel] = useState<"settings" | "agent" | null>(null);
+  const [panel, setPanel] = useState<"settings" | "agent" | "machine" | null>(
+    null,
+  );
   const settings = panel === "settings";
   const agent = panel === "agent";
   const accessLabel = `${t("agent")}: ${t(sharing)}`;
+  const machineOpen = panel === "machine";
+  const machineButton = useRef<HTMLButtonElement>(null);
+  const machinePanel = useRef<HTMLDivElement>(null);
   const agentButton = useRef<HTMLButtonElement>(null);
   const accessPanel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!agent) return;
-    accessPanel.current
+    if (!agent && !machineOpen) return;
+    const button = agent ? agentButton : machineButton;
+    const menu = agent ? accessPanel : machinePanel;
+    if (machineOpen) menu.current?.focus({ preventScroll: true });
+    menu.current
       ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
       ?.focus({ preventScroll: true });
     const dismiss = (event: Event) => {
       if (
         event.target instanceof Node &&
-        !accessPanel.current?.contains(event.target) &&
-        !agentButton.current?.contains(event.target)
+        !menu.current?.contains(event.target) &&
+        !button.current?.contains(event.target)
       )
         setPanel(null);
     };
@@ -140,7 +287,7 @@ function Workbench({ held, thing, workspace }: Props) {
       document.removeEventListener("keydown", tabOut, true);
       document.removeEventListener("focusin", dismiss, true);
     };
-  }, [agent]);
+  }, [agent, machineOpen]);
   const [status, setStatus] = useState("");
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
     () => (sessionStorage.getItem(key) ? { ...options, resume: true } : null),
@@ -149,8 +296,48 @@ function Workbench({ held, thing, workspace }: Props) {
     canvas = useRef<HTMLCanvasElement>(null),
     area = useRef<HTMLTextAreaElement>(null);
   const refresh = useRef<() => void>(() => {});
-  const current = useRef({ use, overlap, font });
-  current.current = { use, overlap, font };
+  const current = useRef({ use, remote, overlap, font });
+  current.current = { use, remote, overlap, font };
+  const canRemote = !!remote;
+  const granted = !!(target?.machine ? remote : use);
+  useEffect(() => {
+    if (target || !canRemote) return;
+    let active = true;
+    setSession(undefined);
+    setLookupError("");
+    void current.current
+      .overlap((ctx) => current.current.remote!.target({}, ctx))
+      .then((result) => {
+        if (!active) return;
+        if (result.kind === "failed") setLookupError(result.error);
+        else setSession(result.value);
+      })
+      .catch((error) => {
+        if (active) setLookupError(String(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [target, canRemote, workspace]);
+  const machine =
+    canRemote &&
+    session?.machine &&
+    (session.pinned ||
+      (follow ?? (options.machine === session.machine || !session.local)))
+      ? session
+      : undefined;
+  const saved = draft && draft.machine === machine?.machine ? draft : options;
+  const launch: Options = machine
+    ? {
+        ...(saved.machine === machine.machine ? saved : defaults),
+        machine: machine.machine,
+        label: machine.label,
+        cwd: machine.folder,
+      }
+    : local;
+  const change = machine ? setDraft : setLocal;
+  const checking = canRemote && !session && !lookupError;
+  const blocked = checking || (!!lookupError && follow !== false);
   useEffect(() => {
     localStorage.setItem("pinvim.editor.font", JSON.stringify(font));
     refresh.current();
@@ -159,7 +346,7 @@ function Workbench({ held, thing, workspace }: Props) {
     setPanel(null);
     area.current?.focus({ preventScroll: true });
   }
-  const granted = !!use;
+
   useEffect(() => {
     if (!granted || !target) return;
     setSharing("off");
@@ -202,6 +389,11 @@ function Workbench({ held, thing, workspace }: Props) {
       if (ready && ws?.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify(msg));
     };
+    const checkDisk = () => {
+      if (document.activeElement === text) send({ type: "focus" });
+    };
+    text.addEventListener("focus", checkDisk);
+    window.addEventListener("focus", checkDisk);
     share.current = (mode) => {
       if (ready && ws?.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify({ type: "sharing", mode }));
@@ -268,8 +460,14 @@ function Workbench({ held, thing, workspace }: Props) {
     );
     async function connect() {
       setStatus(retries ? t("retry") : t("connecting"));
+      const { machine, cwd, binary, clean, synced } = target!;
       const result = await current.current.overlap((ctx) =>
-        current.current.use!.connect({ ...target!, resume }, ctx),
+        machine
+          ? current.current.remote!.connectMachine(
+              { machine, cwd, binary, clean, synced: !!synced, resume },
+              ctx,
+            )
+          : current.current.use!.connect({ cwd, binary, clean, resume }, ctx),
       );
       if (disposed) return;
       if (result.kind === "failed") {
@@ -369,6 +567,8 @@ function Workbench({ held, thing, workspace }: Props) {
         ws.send(JSON.stringify({ type: "park", token }));
       }
       ws?.close();
+      text.removeEventListener("focus", checkDisk);
+      window.removeEventListener("focus", checkDisk);
       observer.disconnect();
       document.removeEventListener("focus", takeFocus, true);
       document.fonts.removeEventListener("loadingdone", loaded);
@@ -379,9 +579,50 @@ function Workbench({ held, thing, workspace }: Props) {
     };
   }, [key, target, granted, workspace]);
   if (!granted) return <p>{t("denied")}</p>;
+  const machineName = options.label || options.machine;
+  const machineControl = options.machine && (
+    <button
+      type="button"
+      data-nvim-machine=""
+      ref={machineButton}
+      className={styles.machine}
+      title={`${machineName} · ${options.cwd}`}
+      aria-expanded={machineOpen}
+      aria-haspopup="dialog"
+      onClick={() => (machineOpen ? closePanel() : setPanel("machine"))}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      >
+        <rect x="1.5" y="2.5" width="13" height="9" rx="1.5" />
+        <path d="M8 12v2m-4 0h8" />
+      </svg>
+      <bdi>{machineName}</bdi>
+    </button>
+  );
   return (
     <section
       data-nvim-editor=""
+      data-machine={!!target && !!options.machine}
+      onKeyDownCapture={(e) => {
+        if (
+          syncConfig.current &&
+          (e.metaKey || e.ctrlKey) &&
+          e.shiftKey &&
+          !e.altKey &&
+          e.key.toLowerCase() === "u"
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) syncConfig.current();
+        }
+      }}
       data-sharing={sharing}
       data-statusline={!!(target && font.nativeBar && metadata)}
       data-ready={!!target && !status}
@@ -393,42 +634,119 @@ function Workbench({ held, thing, workspace }: Props) {
           className={styles.launch}
           onSubmit={(e) => {
             e.preventDefault();
-            start({ ...options, resume: false });
+            if (blocked) return;
+            setOptions(launch);
+            start({ ...launch, resume: !!machine?.pinned });
           }}
         >
           <h2>Neovim</h2>
-          <p>{t("device")}</p>
-          <label>
-            {t("cwd")}
-            <input
-              value={options.cwd}
-              placeholder="~/Developer/project"
-              onChange={(e) => setOptions({ ...options, cwd: e.target.value })}
-            />
-          </label>
-          <label>
-            {t("binary")}
-            <input
-              value={options.binary}
-              placeholder="nvim or absolute path"
-              onChange={(e) =>
-                setOptions({ ...options, binary: e.target.value })
-              }
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={options.clean}
-              onChange={(e) =>
-                setOptions({ ...options, clean: e.target.checked })
-              }
-            />{" "}
-            {t("clean")}
-          </label>
+          {checking ? (
+            <p>{r("checking")}</p>
+          ) : lookupError ? (
+            <>
+              <output>
+                {r("failed")} {lookupError}
+              </output>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={follow === false}
+                  onChange={(e) => setFollow(!e.target.checked)}
+                />{" "}
+                {r("local")}
+              </label>
+            </>
+          ) : canRemote && session?.machine ? (
+            <label>
+              <input
+                type="checkbox"
+                disabled={session.pinned}
+                checked={!!machine}
+                onChange={(e) => setFollow(e.target.checked)}
+              />{" "}
+              {r(session.pinned ? "pinned" : "follow")}
+              <br />
+              <bdi>
+                {session.label || session.machine}
+                {!machine && ` · ${session.folder}`}
+              </bdi>
+            </label>
+          ) : null}
+          {!blocked && (
+            <>
+              {!machine && <p>{t("device")}</p>}
+              <label>
+                {t("cwd")}
+                <input
+                  value={launch.cwd}
+                  readOnly={!!machine}
+                  placeholder="~/Developer/project"
+                  onChange={(e) => change({ ...launch, cwd: e.target.value })}
+                />
+              </label>
+              <label>
+                {t("binary")}
+                <input
+                  value={launch.binary}
+                  placeholder="nvim or absolute path"
+                  onChange={(e) =>
+                    change({ ...launch, binary: e.target.value })
+                  }
+                />
+              </label>
+              {machine ? (
+                <>
+                  <label>
+                    {r("config")}
+                    <select
+                      value={
+                        launch.clean
+                          ? "clean"
+                          : launch.synced
+                            ? "synced"
+                            : "native"
+                      }
+                      onChange={(e) =>
+                        change({
+                          ...launch,
+                          clean: e.target.value === "clean",
+                          synced: e.target.value === "synced",
+                        })
+                      }
+                    >
+                      <option value="native">{r("native")}</option>
+                      <option value="synced">{r("synced")}</option>
+                      <option value="clean">{t("clean")}</option>
+                    </select>
+                  </label>
+                  {launch.synced && (
+                    <ConfigSync
+                      key={machine.machine}
+                      held={held}
+                      machine={machine.machine}
+                      label={machine.label}
+                    />
+                  )}
+                </>
+              ) : (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={launch.clean}
+                    onChange={(e) =>
+                      setLocal({ ...local, clean: e.target.checked })
+                    }
+                  />{" "}
+                  {t("clean")}
+                </label>
+              )}
+            </>
+          )}
           <p>{t("note")}</p>
           {status && <output>{status}</output>}
-          <button type="submit">{t("open")}</button>
+          <button type="submit" disabled={blocked}>
+            {t("open")}
+          </button>
         </form>
       ) : (
         <>
@@ -447,7 +765,49 @@ function Workbench({ held, thing, workspace }: Props) {
               spellCheck={false}
             />
           </div>
-          {font.nativeBar && metadata && <Statusline value={metadata} />}
+          {font.nativeBar && metadata ? (
+            <Statusline value={metadata}>{machineControl}</Statusline>
+          ) : (
+            machineControl
+          )}
+          {options.machine && !status && options.synced && (
+            <ConfigSync
+              key={options.machine}
+              held={held}
+              machine={options.machine}
+              label={options.label ?? ""}
+              running
+              trigger={syncConfig}
+            />
+          )}
+          {machineOpen && options.machine && (
+            <div
+              role="dialog"
+              ref={machinePanel}
+              tabIndex={-1}
+              className={`${styles.settings} ${styles.machineInfo}`}
+              aria-label={machineName}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") closePanel();
+              }}
+            >
+              <strong>{machineName}</strong>
+              <bdi>{options.cwd}</bdi>
+              {!status && options.synced && (
+                <button
+                  type="button"
+                  aria-keyshortcuts="Meta+Shift+U Control+Shift+U"
+                  title="⌘/Ctrl+Shift+U"
+                  onClick={() => {
+                    closePanel();
+                    syncConfig.current?.();
+                  }}
+                >
+                  {t("sync")}
+                </button>
+              )}
+            </div>
+          )}
           {status && <output className={styles.status}>{status}</output>}
           <button
             ref={agentButton}

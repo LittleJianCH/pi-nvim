@@ -1,9 +1,11 @@
+import { machineWorker } from "./src/machine-worker.ts";
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { thingTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Editor } from "./contract.ts";
 import { editorTools } from "./tools.ts";
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+  machineWorker(host);
   thingTools(self, Editor, {
     description:
       "Neovim: inspect live buffers and navigate editors shared with this session by their owner.",

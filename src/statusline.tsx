@@ -4,7 +4,7 @@ import {modeName,type EditorStatus} from './status.ts';
 import styles from '../editor.module.css';
 import css from './statusline.module.css';
 
-export function Statusline({value:s}:{value:EditorStatus}){
+export function Statusline({value:s, children}:{value:EditorStatus;children?:import('react').ReactNode}){
  const {t}=useMessages(messages);
  const mode=modeName(s.mode);
  return <div className={css.bar} data-nvim-status="">
@@ -19,6 +19,7 @@ export function Statusline({value:s}:{value:EditorStatus}){
   {s.warnings>0&&<span className={css.warning} title={t('warnings')}>△ {s.warnings}</span>}
   <span className={css.filetype}>{s.filetype}</span>
   <span className={css.encoding}>{s.encoding.toUpperCase()}</span>
+  {children}
   <span title={`${s.line} / ${s.total}`}>{s.line}:{s.column}</span>
   <span className={css.progress}>{Math.floor(100*s.line/Math.max(1,s.total))}%</span>
  </div>

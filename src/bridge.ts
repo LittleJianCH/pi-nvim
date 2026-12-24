@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep, posix } from "node:path";
 
 /** One-based inclusive line numbers and one-based byte columns. */
 export type BridgeRequest =
@@ -12,7 +12,7 @@ export type BridgeRequest =
       items: { line: number; column?: number; text: string }[];
     };
 
-// Never send the caller's path to Neovim. Lua verifies containment again at
+// Normalize paths before sending them. Lua verifies containment again at
 // point of use, including when resolving buffers opened by the human.
 function checkInside(root: string, path: string) {
   const rel = relative(root, path);
@@ -22,10 +22,18 @@ function checkInside(root: string, path: string) {
 export async function prepareBridge(
   root: string,
   request: BridgeRequest,
+  remote = false,
 ): Promise<BridgeRequest> {
   if (request.tool !== "open") return request;
   if (!request.path || /[\x00-\x1f]/.test(request.path))
     throw new Error("Invalid file path");
+  if (remote) {
+    // Only lexical checks here. Resolve links and inspect the file on target.
+    const path = posix.resolve(root, request.path);
+    if (!path.startsWith(root === "/" ? "/" : `${root}/`))
+      throw new Error("File outside editor root");
+    return { ...request, path };
+  }
   const candidate = resolve(root, request.path);
   checkInside(root, candidate);
   const path = await realpath(candidate).catch(() => {

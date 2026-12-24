@@ -4,6 +4,8 @@ import type { Sharing } from "./protocol.ts";
 /** Grants are tied to one live view, never a saved preference or a socket URL. */
 export interface Grant {
   workspace: string;
+  machine?: string;
+  machineName?: string;
   mode: Exclude<Sharing, "off">;
   active: () => boolean;
   revoke?: () => void;
@@ -107,7 +109,10 @@ export async function invokeShared(
     grant.workspace === workspace &&
     grant.active() &&
     allowed();
-  if (m?.tool === "status") return { shared: valid() };
+  if (m?.tool === "status")
+    return valid() && grant?.machine
+      ? { shared: true, machine: grant.machine, machineName: grant.machineName }
+      : { shared: valid() };
   if (!grant || !valid()) throw Error("Editor not shared with this session");
   try {
     return await grant.invoke(decodeRequest(m, grant.mode), valid);

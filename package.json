@@ -1,6 +1,6 @@
 {
   "name": "pi-nvim",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,10 +8,11 @@
     "test": "node --test test/*.test.ts",
     "test:e2e": "node --test test/roam.e2e.ts",
     "format": "prettier --write \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\"",
+    "test:machine": "TEST_MACHINE=1 node --test test/roam.e2e.ts",
     "test:session": "TEST_SESSION=1 node --test test/roam.e2e.ts"
   },
   "peerDependencies": {
-    "@earendil-works/pi-roam": "^1.10.0",
+    "@earendil-works/pi-roam": "^1.11.0",
     "react": "^19"
   },
   "dependencies": {
