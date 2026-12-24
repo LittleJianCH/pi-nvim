@@ -10,10 +10,10 @@
     "pretest": "npm run build:lua",
     "pretest:e2e": "npm run build:lua",
     "pretest:session": "npm run build:lua",
-    "check": "tsc --noEmit && prettier --check \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\" && pi-roam plugin check .",
+    "check": "tsc --noEmit && prettier --check \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\" && stylua --check src/lua && pi-roam plugin check .",
     "test": "node --test test/*.test.ts",
     "test:e2e": "node --test test/roam.e2e.ts",
-    "format": "prettier --write \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\"",
+    "format": "prettier --write \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\" && stylua src/lua",
     "test:machine": "TEST_MACHINE=1 node --test test/roam.e2e.ts",
     "test:session": "TEST_SESSION=1 node --test test/roam.e2e.ts"
   },
@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@earendil-works/pi-roam": "1.11.0",
+    "@johnnymorganz/stylua-bin": "^2.7.0",
     "@types/node": "^26",
     "@types/react": "^19",
     "playwright-core": "^1.66.1",

@@ -10,5 +10,5 @@ if remote then
   local uv = vim.uv
   local root = assert(uv.fs_realpath('.'))
   local sec, usec = uv.gettimeofday()
-  return {root, sec * 1000 + usec / 1000}
+  return { root, sec * 1000 + usec / 1000 }
 end
