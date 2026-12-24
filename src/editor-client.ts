@@ -24,6 +24,7 @@ export interface EditorClientCallbacks {
   connectUrl(
     resume: boolean,
   ): Promise<{ ok: true; url: string } | { ok: false; error: string }>;
+  onConnected(): void;
   getCommandLine(): { prefix: string; text: string } | undefined;
   onAttempt(retrying: boolean): void;
   onReady(options: Options, canShare: boolean): void;
@@ -179,6 +180,7 @@ export class EditorClient {
     }
     const socket = this.createSocket(result.url);
     this.socket = socket;
+    this.cb.onConnected();
     socket.onmessage = (event) => {
       if (this.state === "closed" || this.socket !== socket) return;
       const msg = JSON.parse(String(event.data)) as Frame;

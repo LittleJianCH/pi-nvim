@@ -5,6 +5,7 @@ import {
   type ClientSocket,
   type EditorClientCallbacks,
 } from "../src/editor-client.ts";
+import { OverlayState } from "../src/overlay-state.ts";
 import type { Frame, Options } from "../src/protocol.ts";
 
 class MockSocket implements ClientSocket {
@@ -49,6 +50,7 @@ function harness(overrides: Partial<EditorClientCallbacks> = {}) {
 
   const callbacks: EditorClientCallbacks = {
     connectUrl: async () => ({ ok: true, url: "ws://local/attach/1" }),
+    onConnected: () => {},
     getCommandLine: () => cmdLine,
     onAttempt: (retrying) => attempts.push(retrying),
     onReady: () => {},
@@ -172,3 +174,64 @@ test("EditorClient ignores connectUrl resolution after disposal", async () => {
   assert.equal(h.sockets.length, 0);
   assert.equal(h.ended.length, 0);
 });
+
+for (const outcome of ["success", "failure", "reject"]) {
+  test(`disposed URL ${outcome} cannot replace the live command line or popup`, async () => {
+    let displayed: OverlayState;
+    const gate =
+      Promise.withResolvers<
+        Awaited<ReturnType<EditorClientCallbacks["connectUrl"]>>
+      >();
+    function view(connectUrl: EditorClientCallbacks["connectUrl"]) {
+      let overlay: OverlayState;
+      const h = harness({
+        connectUrl,
+        onConnected: () => {
+          displayed = overlay = new OverlayState();
+        },
+        getCommandLine: () => overlay.getSnapshot().commands.at(-1),
+        onRedraw: (events) => overlay.redraw(events),
+      });
+      const client = new EditorClient({ resume: false }, h.callbacks);
+      client.start();
+      return { ...h, client };
+    }
+    const old = view(() => gate.promise);
+    old.client.dispose();
+    const live = view(async () => ({ ok: true, url: "ws://local/live" }));
+    await Promise.resolve();
+    const ws = live.sockets[0];
+    const line = "Pi explain";
+    ws.emitFrame({
+      type: "redraw",
+      events: [
+        ["cmdline_show", [[[0, line]], line.length, ":", "", 0, 1]],
+        ["popupmenu_show", [[["explain", "", "", ""]], 0, 1, 2, 1]],
+        ["flush", []],
+      ],
+    });
+    ws.emitFrame({ type: "ready", options: opts, canShare: false });
+    const snapshot = displayed!.getSnapshot();
+    assert.equal(snapshot.commands[0].text, line);
+    assert.equal(snapshot.popup?.items[0][0], "explain");
+    if (outcome === "success")
+      gate.resolve({ ok: true, url: "ws://local/late" });
+    else if (outcome === "failure") gate.resolve({ ok: false, error: "late" });
+    else gate.reject(new Error("late"));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(displayed!.getSnapshot(), snapshot);
+    assert.equal(old.sockets.length, 0);
+    assert.deepEqual(old.ended, []);
+    live.client.send({ type: "keys", keys: "<CR>" });
+    assert.deepEqual(ws.sent, [{ type: "promptEnter", line }]);
+    ws.emitClose(1006);
+    live.scheduled[0].fn();
+    await Promise.resolve();
+    assert.deepEqual(displayed!.getSnapshot(), {
+      commands: [],
+      block: [],
+      popup: null,
+    });
+    live.client.dispose();
+  });
+}

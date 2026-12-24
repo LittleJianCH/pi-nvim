@@ -530,7 +530,7 @@ function Workbench({ held, thing, workspace }: Props) {
     const restoreToken = target.resume ? parked.get(binding) : undefined;
     parked.delete(binding);
 
-    let overlay = new OverlayState();
+    let overlay: OverlayState;
     let noticeTimer: number | undefined;
     let nativeBar: boolean | undefined;
     let lines = 0;
@@ -563,9 +563,11 @@ function Workbench({ held, thing, workspace }: Props) {
             return { ok: false, error: result.error };
           const url = new URL(result.value.url, location.href);
           url.protocol = url.protocol.replace("http", "ws");
+          return { ok: true, url: url.toString() };
+        },
+        onConnected: () => {
           overlay = new OverlayState();
           setOverlays(overlay);
-          return { ok: true, url: url.toString() };
         },
         getCommandLine: () => overlay.getSnapshot().commands.at(-1),
         onAttempt: (retrying) =>
