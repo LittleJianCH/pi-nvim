@@ -1,7 +1,7 @@
 // Pi's server bundler handles JSON, but has no .lua loader.
 import { readFileSync, writeFileSync } from "node:fs";
 
-const dir = new URL("../src/lua/pinvim/", import.meta.url);
+const dir = new URL("../src/lua/pi-nvim/", import.meta.url);
 const read = (name) => readFileSync(new URL(`${name}.lua`, dir), "utf8");
 const modules = Object.fromEntries(
   ["agent", "status", "selection", "highlight"].map((name) => [
