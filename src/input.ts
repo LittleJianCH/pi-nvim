@@ -50,6 +50,12 @@ function keyNotation(e: KeyboardEvent): string | undefined {
 // (key="Process"), in which case use the corresponding US command key.
 function commandCharacter(e: KeyboardEvent): string | undefined {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  // Normalize Chinese punctuation only on the command surface, never in text.
+  if (
+    e.key === "：" ||
+    (e.keyCode === 229 && e.code === "Semicolon" && e.shiftKey)
+  )
+    return ":";
   if (/^[ -~]$/.test(e.key)) return e.key;
   if (e.key !== "Process" && e.key !== "Unidentified" && e.keyCode !== 229)
     return Array.from(e.key).length === 1 ? e.key : undefined;

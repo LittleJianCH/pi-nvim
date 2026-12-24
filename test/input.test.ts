@@ -103,6 +103,29 @@ test("canvas delivers commands without waiting for IME text events", () => {
   );
 });
 
+test("Chinese colon opens commands but stays full-width in text", () => {
+  const { messages, canvas, area, emit } = fixture();
+  canvas.tabIndex = 0;
+  assert.ok(emit("keydown", { key: "：" }));
+  assert.ok(
+    emit("keydown", {
+      key: ";",
+      code: "Semicolon",
+      shiftKey: true,
+      keyCode: 229,
+    }),
+  );
+  assert.ok(emit("keydown", { key: ";", code: "Semicolon" }));
+  canvas.tabIndex = -1;
+  emit("compositionstart");
+  emit("compositionend", { data: "：" });
+  assert.equal(area.value, "");
+  assert.deepEqual(
+    messages,
+    [":", ":", ";", "："].map((keys) => ({ type: "keys", keys })),
+  );
+});
+
 test("IME preedit and candidate selection stay local; only the commit reaches Vim", () => {
   const { messages, area, emit } = fixture();
   emit("keydown", { key: "Enter", keyCode: 229 });
