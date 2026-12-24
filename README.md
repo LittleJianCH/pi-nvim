@@ -15,6 +15,20 @@
 3. 在「编程」中点击「新建」旁的更多菜单 →「新建条目…」→ **Neovim**。也可以在有管理员权限的项目中添加此条目。
 4. 输入项目目录（例如 `~/Developer/my-project`）和 Neovim 路径，点击「打开 Neovim」。直接在此设备启动时默认使用服务端用户的家目录；远程开发见下节。若出现 `ENOENT`，请检查目录是否存在，尝试填写 `which nvim` 的绝对路径。GUI 启动的 Pi 不一定继承终端的 `PATH`。
 
+### macOS：长按按键连续移动（可选）
+
+如果在 Pi Roam 桌面应用中长按 `h`、`j`、`k`、`l` 只移动一次，但方向键能连续移动，请在**运行 Pi Roam 桌面应用的 Mac** 上执行以下命令，然后完全退出（⌘Q）并重新打开 Pi Roam。即使 Neovim 运行在远程机器上，也只需在本机设置。
+
+```sh
+defaults write com.earendil.pi-roam ApplePressAndHoldEnabled -bool false
+```
+
+这会让整个 Pi Roam 应用长按字母时重复输入，而不是弹出重音字符菜单，不影响其他应用。要恢复系统默认行为，执行以下命令后重启 Pi Roam：
+
+```sh
+defaults delete com.earendil.pi-roam ApplePressAndHoldEnabled
+```
+
 ## 会话机器与配置同步（v0.4）
 
 1. 在 Pi Roam 配置 SSH Machine，并将会话的工作位置设为该机器上的项目目录。**在该会话内新建** Neovim 条目。需要已登录的 Pi 所有者、编辑器 Admin、目标 Machine 的 Use 权限，以及会话 Worker 对机器的 Work 权限。上级项目继承的编辑器仍走本机模式。
