@@ -12,7 +12,7 @@ const dark: Palette = {
   selection: 0x173956,
 };
 const ui = (ui_name: string) => ({ kind: "ui", ui_name, hi_name: "NonText" });
-const syntax = { kind: "syntax", hi_name: "String" };
+const syntax = { kind: "syntax", hi_name: "CustomHighlight" };
 
 test("UI identity wins over links and reverse video without changing native attributes", () => {
   const native = Object.freeze({
@@ -65,4 +65,28 @@ test("tint only unreadable syntax when switching canvas brightness", () => {
   assert.ok(adapt({ foreground: 0 }, [syntax], dark).foreground! > 0x777777);
   assert.deepEqual(adapt({}, undefined, light), {});
   assert.deepEqual(adapt(green, [{ kind: "terminal" }], light), green);
+});
+
+test("Pi syntax inks distinguish Vim, Tree-sitter and LSP groups across themes", () => {
+  const light = { ...dark, bg: 0xfcfcfc, fg: 0x111111 };
+  for (const [name, ink] of [
+    ["Statement", 0xf48475],
+    ["@keyword.return.lua", 0xf48475],
+    ["Function", 0x3490b6],
+    ["@lsp.type.class.ts", 0x3490b6],
+    ["luaString", 0xf4b349],
+    ["Number", 0xf4b349],
+    ["Comment", dark.muted],
+  ] as const) {
+    const layers = [{ kind: "syntax", hi_name: name }];
+    assert.equal(adapt({}, layers, dark).foreground, ink);
+    assert.ok(adapt({}, layers, light).foreground! < ink);
+  }
+  const layers = [{ kind: "syntax", hi_name: "String" }, ui("Visual")];
+  assert.deepEqual(adapt({}, layers, dark), {
+    foreground: 0xf4b349,
+    background: dark.selection,
+    reverse: false,
+  });
+  assert.deepEqual(adapt({}, [...layers, ui("Search")], dark), {});
 });

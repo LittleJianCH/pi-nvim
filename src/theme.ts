@@ -97,6 +97,36 @@ function readable(fg: number, bg: number): number {
   return end;
 }
 
+// Reference swatches converted from Display P3 to sRGB. readable() adjusts
+// each ink against the actual canvas, cursor line or selection below it.
+function syntaxInk(group: string, muted: number): number | undefined {
+  // Tree-sitter and LSP names carry dot-separated modifiers and language.
+  // Vim syntax files commonly prefix groups with the filetype (luaString).
+  const name = group.startsWith("@")
+    ? group.replace(/^@(?:lsp\.type\.)?/, "").split(".")[0]!
+    : group;
+  if (/(comment|documentation)$/i.test(name)) return muted;
+  if (
+    /(keyword|statement|conditional|repeat|exception|return|include|preproc|storageclass|operator|boolean|label)$/i.test(
+      name,
+    )
+  )
+    return 0xf48475;
+  if (
+    /(function|method|type|typedef|class|interface|struct|structure|enum|constructor|module|namespace|builtin|tag)$/i.test(
+      name,
+    )
+  )
+    return 0x3490b6;
+  if (
+    /(string|character|constant|number|float|integer|escape|special|enummember)$/i.test(
+      name,
+    )
+  )
+    return 0xf4b349;
+  return undefined;
+}
+
 /** Apply to a definition, not each cell. Never change the native definition. */
 export function adapt(
   attr: Highlight,
@@ -105,6 +135,18 @@ export function adapt(
 ): Highlight {
   const { bg, fg, muted, accent, surface, line, selection } = palette;
   const result = { ...attr };
+  if (Array.isArray(info)) {
+    for (let i = info.length - 1; i >= 0; --i) {
+      const layer = info[i];
+      if (layer?.kind !== "syntax" || typeof layer.hi_name !== "string")
+        continue;
+      const ink = syntaxInk(layer.hi_name, muted);
+      if (ink !== undefined) {
+        result.foreground = ink;
+        break;
+      }
+    }
+  }
   // ext_hlstate orders layers low to high. ui_name identifies the actual
   // screen element even when winhighlight links it to a different hi_name.
   if (Array.isArray(info))
