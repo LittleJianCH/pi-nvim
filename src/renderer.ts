@@ -53,6 +53,7 @@ export class Renderer {
   private cursorCol = 0;
   private modes: Mode[] = [];
   private mode = 0;
+  modeName = "normal";
   private busy = false;
   private disposed = false;
   private pending = false;
@@ -199,6 +200,7 @@ export class Renderer {
             this.dirty.add(this.cursorRow);
             break;
           case "mode_change":
+            this.modeName = a;
             this.mode = b;
             this.dirty.add(this.cursorRow);
             break;

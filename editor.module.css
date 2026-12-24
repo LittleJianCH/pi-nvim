@@ -78,6 +78,7 @@
   user-select: none;
 }
 .screen canvas {
+  outline: none;
   position: absolute;
   inset: 0;
   display: block;

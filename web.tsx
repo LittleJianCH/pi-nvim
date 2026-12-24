@@ -350,9 +350,14 @@ function Workbench({ held, thing, workspace }: Props) {
     localStorage.setItem("pinvim.editor.font", JSON.stringify(font));
     refresh.current();
   }, [font]);
+  function focusEditor() {
+    const input =
+      canvas.current?.tabIndex === 0 ? canvas.current : area.current;
+    input?.focus({ preventScroll: true });
+  }
   function closePanel() {
     setPanel(null);
-    area.current?.focus({ preventScroll: true });
+    focusEditor();
   }
 
   useEffect(() => {
@@ -361,6 +366,7 @@ function Workbench({ held, thing, workspace }: Props) {
     setCanShare(false);
     setConflict(false);
     const el = host.current!,
+      grid = canvas.current!,
       text = area.current!;
     function takeFocus() {
       const body = el.closest("[data-pane-body]");
@@ -372,7 +378,7 @@ function Workbench({ held, thing, workspace }: Props) {
         (tab &&
           tab.getAttribute("data-pane-tab") === body.getAttribute("data-pane"))
       )
-        text.focus({ preventScroll: true });
+        focusEditor();
     }
     document.addEventListener("focus", takeFocus, true);
     const binding = `${workspace}:${thing}`;
@@ -415,16 +421,23 @@ function Workbench({ held, thing, workspace }: Props) {
       if (ready && ws?.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify(msg));
     };
-    const checkDisk = () => {
-      if (document.activeElement === text) send({ type: "focus" });
+    const checkDisk = (event: Event) => {
+      if (
+        event instanceof FocusEvent &&
+        (event.relatedTarget === grid || event.relatedTarget === text)
+      )
+        return;
+      if (document.activeElement === text || document.activeElement === grid)
+        send({ type: "focus" });
     };
+    grid.addEventListener("focus", checkDisk);
     text.addEventListener("focus", checkDisk);
     window.addEventListener("focus", checkDisk);
     share.current = (mode) => {
       if (ready && ws?.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify({ type: "sharing", mode }));
     };
-    const renderer = new Renderer(canvas.current!, (x, y) => {
+    const renderer = new Renderer(grid, (x, y) => {
       text.style.left = `var(--nvim-ime-x, ${x}px)`;
       text.style.top = `var(--nvim-ime-y, ${y}px)`;
     });
@@ -481,6 +494,7 @@ function Workbench({ held, thing, workspace }: Props) {
     const unbind = bindInput(
       el,
       text,
+      grid,
       () => [renderer.cellWidth, renderer.cellHeight],
       send,
     );
@@ -532,6 +546,21 @@ function Workbench({ held, thing, workspace }: Props) {
         if (msg.type === "redraw") {
           renderer.redraw(msg.events);
           overlay.redraw(msg.events);
+          // Follow Neovim, not guessed mappings. Never reclaim focus from a
+          // settings panel, the chat composer or another editor during redraw.
+          const commands =
+            /^(normal|visual|visual_select|operator)$/.test(
+              renderer.modeName,
+            ) && !overlay.getSnapshot().commands.length;
+          if (commands !== (grid.tabIndex === 0)) {
+            grid.tabIndex = commands ? 0 : -1;
+            text.tabIndex = commands ? -1 : 0;
+            if (
+              document.activeElement === grid ||
+              document.activeElement === text
+            )
+              focusEditor();
+          }
         }
         if (msg.type === "statusline" && nativeBar) setMetadata(msg.value);
         if (msg.type === "end") finish(msg.reason);
@@ -560,7 +589,7 @@ function Workbench({ held, thing, workspace }: Props) {
                 "input, textarea, button, [contenteditable=true]",
               ))
           )
-            text.focus({ preventScroll: true });
+            focusEditor();
           else takeFocus();
         }
       };
@@ -603,6 +632,7 @@ function Workbench({ held, thing, workspace }: Props) {
         ws.send(JSON.stringify({ type: "park", token }));
       }
       ws?.close();
+      grid.removeEventListener("focus", checkDisk);
       text.removeEventListener("focus", checkDisk);
       window.removeEventListener("focus", checkDisk);
       observer.disconnect();
@@ -792,10 +822,11 @@ function Workbench({ held, thing, workspace }: Props) {
             className={styles.screen}
             onPointerDown={() => setPanel(null)}
           >
-            <canvas ref={canvas} />
+            <canvas ref={canvas} tabIndex={0} aria-label="Neovim commands" />
             <Overlays state={overlays} {...cell} />
             <textarea
               ref={area}
+              tabIndex={-1}
               aria-label="Neovim input"
               autoCapitalize="off"
               autoCorrect="off"

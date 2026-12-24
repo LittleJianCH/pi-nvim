@@ -157,7 +157,7 @@ test(
       await p.waitForFunction(
         () =>
           document.activeElement?.getAttribute("aria-label") ===
-            "Neovim input" && document.querySelector("canvas") !== null,
+            "Neovim commands" && document.querySelector("canvas") !== null,
       );
     };
     await p
@@ -189,7 +189,7 @@ test(
         .locator("xpath=ancestor::*[@data-pane-body][1]");
       const area = p.locator("[data-nvim-editor]");
       assert.deepEqual(await area.boundingBox(), await body.boundingBox());
-      const original = await area.locator("textarea").elementHandle();
+      const original = await area.locator("canvas").elementHandle();
       await p
         .locator("[data-pane-group]:has([data-nvim-editor]) [data-coding-add]")
         .last()
@@ -207,6 +207,7 @@ test(
     await bar.getByText("NORMAL").waitFor();
     await p.keyboard.type("::check prompt delivery");
     await panel.getByText(/Pi check prompt delivery/).waitFor();
+    await panel.locator("textarea:focus").waitFor({ state: "attached" });
     await p.keyboard.press("Enter");
     const notice = panel.locator("output:visible");
     await notice.waitFor();
@@ -227,6 +228,7 @@ test(
     await p.keyboard.type("ihello ");
     await bar.getByText("INSERT").waitFor();
     await bar.getByTitle(/Unsaved changes|未保存/).waitFor();
+    await panel.locator("textarea:focus").waitFor({ state: "attached" });
     const cdp = await p.context().newCDPSession(p);
     await cdp.send("Input.imeSetComposition", {
       text: "zhongwen",
@@ -235,6 +237,7 @@ test(
     });
     await cdp.send("Input.insertText", { text: "中文" });
     await p.keyboard.press("Escape");
+    await ready();
     if (session) {
       // A bare RPC from an editor/plugin cannot send, even after a successful command.
       await p.keyboard.type(
@@ -242,7 +245,10 @@ test(
       );
       await p.keyboard.press("Enter");
       await panel.getByText(/Not sent\./).waitFor();
-      await p.keyboard.type("0vl::explain selection");
+      await p.keyboard.type("0vl");
+      await bar.getByText("VISUAL", { exact: true }).waitFor();
+      await ready();
+      await p.keyboard.type("::explain selection");
       await panel.getByText(/Pi explain selection/).waitFor();
       await p.keyboard.press("Enter");
       await panel.getByText("Sent to Pi", { exact: true }).waitFor();
@@ -308,7 +314,7 @@ test(
         el.addEventListener(
           "mousedown",
           () => {
-            el.closest("[data-pane-body]")?.querySelector("textarea")?.focus();
+            el.closest("[data-pane-body]")?.querySelector("canvas")?.focus();
           },
           { once: true },
         ),

@@ -28,14 +28,20 @@ function fixture() {
       this.focused = true;
     },
   });
+  const canvas = Object.assign(new EventTarget(), { tabIndex: -1 });
   const dispose = bindInput(
     host as unknown as HTMLElement,
     area as unknown as HTMLTextAreaElement,
+    canvas as unknown as HTMLCanvasElement,
     () => [10, 20],
     (m) => messages.push(m),
   );
   function emit(type: string, fields: object = {}) {
-    const target = /^(pointer|wheel|lostpointer)/.test(type) ? host : area;
+    const target = /^(pointer|wheel|lostpointer)/.test(type)
+      ? host
+      : canvas.tabIndex === 0
+        ? canvas
+        : area;
     const e = Object.assign(
       new Event(type, { cancelable: true }),
       {
@@ -53,7 +59,7 @@ function fixture() {
     target.dispatchEvent(e);
     return e.defaultPrevented;
   }
-  return { messages, area, host, emit, dispose };
+  return { messages, area, host, canvas, emit, dispose };
 }
 
 test("Vim shortcuts and literal text use distinct paths", () => {
@@ -73,6 +79,27 @@ test("Vim shortcuts and literal text use distinct paths", () => {
     ["<Esc>", "<S-Up>", "<C-w>", "<C-v>", "<A-x>", "é<lt>Esc>👋"].map(
       (keys) => ({ type: "keys", keys }),
     ),
+  );
+});
+
+test("canvas delivers commands without waiting for IME text events", () => {
+  const { messages, canvas, emit } = fixture();
+  canvas.tabIndex = 0;
+  assert.ok(emit("keydown", { key: "j", code: "KeyY" }));
+  const ime = { key: "Process", keyCode: 229 };
+  assert.ok(emit("keydown", { ...ime, code: "KeyD" }));
+  assert.ok(emit("keydown", { ...ime, code: "KeyG", shiftKey: true }));
+  assert.ok(emit("keydown", { ...ime, code: "Semicolon", shiftKey: true }));
+  assert.ok(emit("keydown", { key: "<", shiftKey: true }));
+  assert.ok(emit("keydown", { key: "v", ctrlKey: true }));
+  assert.equal(emit("keydown", { key: "v", metaKey: true }), false);
+  assert.equal(emit("keydown", { key: "Dead" }), false);
+  assert.deepEqual(
+    messages,
+    ["j", "d", "G", ":", "<lt>", "<C-v>"].map((keys) => ({
+      type: "keys",
+      keys,
+    })),
   );
 });
 

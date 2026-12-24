@@ -46,9 +46,42 @@ function keyNotation(e: KeyboardEvent): string | undefined {
   return `<${modifiers(e, e.shiftKey && /[A-Z]/i.test(key))}${base}>`;
 }
 
+// Prefer the active keyboard layout. Some IMEs expose only a physical code
+// (key="Process"), in which case use the corresponding US command key.
+function commandCharacter(e: KeyboardEvent): string | undefined {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  if (/^[ -~]$/.test(e.key)) return e.key;
+  if (e.key !== "Process" && e.key !== "Unidentified" && e.keyCode !== 229)
+    return Array.from(e.key).length === 1 ? e.key : undefined;
+  if (/^Key[A-Z]$/.test(e.code)) {
+    const letter = e.code.slice(3);
+    return e.shiftKey ? letter : letter.toLowerCase();
+  }
+  if (/^Digit[0-9]$/.test(e.code))
+    return e.shiftKey ? ")!@#$%^&*("[Number(e.code[5])] : e.code[5];
+  return punctuation.get(e.code)?.[e.shiftKey ? 1 : 0];
+}
+const punctuation = new Map(
+  Object.entries({
+    Space: "  ",
+    Semicolon: ";:",
+    Slash: "/?",
+    Comma: ",<",
+    Period: ".>",
+    Minus: "-_",
+    Equal: "=+",
+    BracketLeft: "[{",
+    BracketRight: "]}",
+    Backslash: "\\|",
+    Quote: "'\"",
+    Backquote: "`~",
+  }),
+);
+
 export function bindInput(
   host: HTMLElement,
   textarea: HTMLTextAreaElement,
+  canvas: HTMLCanvasElement,
   cell: () => [number, number],
   send: (msg: Input) => void,
 ): () => void {
@@ -58,23 +91,48 @@ export function bindInput(
   function text(value: string) {
     if (value) send({ type: "keys", keys: value.replaceAll("<", "<lt>") });
   }
-  textarea.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.defaultPrevented) return;
-      if (composing || e.isComposing || e.keyCode === 229) {
-        e.stopPropagation();
-        return;
-      }
-      const keys = keyNotation(e);
-      if (keys) {
+  const surfaces: HTMLElement[] = [textarea, canvas];
+  for (const surface of surfaces) {
+    surface.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.defaultPrevented) return;
+        if (
+          surface === textarea &&
+          (composing || e.isComposing || e.keyCode === 229)
+        ) {
+          e.stopPropagation();
+          return;
+        }
+        const keys = keyNotation(e);
+        if (keys) {
+          e.preventDefault();
+          e.stopPropagation();
+          send({ type: "keys", keys });
+        } else if (!e.metaKey && !e.ctrlKey) {
+          e.stopPropagation();
+          if (surface === canvas) {
+            const char = commandCharacter(e);
+            if (char) {
+              e.preventDefault();
+              text(char);
+            }
+          }
+        }
+      },
+      options,
+    );
+    surface.addEventListener(
+      "paste",
+      (e) => {
         e.preventDefault();
         e.stopPropagation();
-        send({ type: "keys", keys });
-      } else if (!e.metaKey && !e.ctrlKey) e.stopPropagation();
-    },
-    options,
-  );
+        const value = e.clipboardData?.getData("text/plain");
+        if (value) send({ type: "paste", text: value });
+      },
+      options,
+    );
+  }
   textarea.addEventListener(
     "compositionstart",
     () => {
@@ -106,17 +164,6 @@ export function bindInput(
     },
     options,
   );
-  textarea.addEventListener(
-    "paste",
-    (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const value = e.clipboardData?.getData("text/plain");
-      if (value) send({ type: "paste", text: value });
-    },
-    options,
-  );
-
   function position(e: MouseEvent) {
     const [w, h] = cell();
     const rect = host.getBoundingClientRect();
@@ -139,7 +186,9 @@ export function bindInput(
       const button = ["left", "middle", "right"][e.button];
       if (drag || !button) return;
       e.preventDefault();
-      textarea.focus({ preventScroll: true });
+      (canvas.tabIndex === 0 ? canvas : textarea).focus({
+        preventScroll: true,
+      });
       host.setPointerCapture(e.pointerId);
       const point = position(e);
       drag = { id: e.pointerId, button, point };
