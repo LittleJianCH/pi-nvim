@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:lua": "node scripts/bundle-lua.mjs",
+    "prepare": "npm run build:lua",
+    "precheck": "npm run build:lua",
+    "pretest": "npm run build:lua",
+    "pretest:e2e": "npm run build:lua",
+    "pretest:session": "npm run build:lua",
     "check": "tsc --noEmit && prettier --check \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\" && pi-roam plugin check .",
     "test": "node --test test/*.test.ts",
     "test:e2e": "node --test test/roam.e2e.ts",

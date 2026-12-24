@@ -1,0 +1,3 @@
+local method = ...
+local modules = require('pinvim.embedded')
+return modules[method](select(2, ...))

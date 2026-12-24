@@ -1,7 +1,6 @@
 import { realpathSync } from "node:fs";
 import { prepareBridge, type BridgeRequest } from "./bridge.ts";
-import { bridgeLua, machineRootLua } from "./bridge-lua.ts";
-import { statusBridge } from "./status-bridge.ts";
+import { installLua, callLua } from "./lua.ts";
 import type { EditorStatus } from "./status.ts";
 import { launch, type MachineStarter, type Transport } from "./transport.ts";
 import { decodeMultiStream, encode } from "@msgpack/msgpack";
@@ -61,20 +60,22 @@ export class Engine {
     try {
       // --embed waits for UI attach before running init.lua. Capture the
       // machine's actual launch folder before any user configuration can :cd.
-      if (this.remote && !this.started) {
-        const result = await this.request("nvim_exec_lua", [
-          machineRootLua,
-          [],
-        ]);
-        if (
-          !Array.isArray(result) ||
-          typeof result[0] !== "string" ||
-          !result[0].startsWith("/") ||
-          !Number.isFinite(result[1])
-        )
-          throw new Error("Invalid machine root");
-        this.root = result[0];
-        this.clockOffset = result[1] - Date.now();
+      if (!this.started) {
+        const result = await this.request(
+          "nvim_exec_lua",
+          installLua(this.remote),
+        );
+        if (this.remote) {
+          if (
+            !Array.isArray(result) ||
+            typeof result[0] !== "string" ||
+            !result[0].startsWith("/") ||
+            !Number.isFinite(result[1])
+          )
+            throw new Error("Invalid machine root");
+          this.root = result[0];
+          this.clockOffset = result[1] - Date.now();
+        }
       }
       await this.uiRequest("nvim_ui_attach", [
         cols,
@@ -120,7 +121,7 @@ export class Engine {
       case "statusline":
         if (msg.enabled !== this.statusEnabled) {
           this.statusEnabled = msg.enabled;
-          this.send([2, "nvim_exec_lua", [statusBridge, [msg.enabled]]]);
+          this.send([2, "nvim_exec_lua", callLua("status", msg.enabled)]);
         }
         break;
       case "keys":
@@ -172,10 +173,16 @@ export class Engine {
     const prepared = await prepareBridge(this.root, request, this.remote);
     if (!authorized()) throw new Error("Editor access revoked");
     if (this.pending.size >= 32) throw new Error("Editor busy");
-    return this.request("nvim_exec_lua", [
-      bridgeLua,
-      [this.root, prepared, Date.now() + this.clockOffset + 10000, this.remote],
-    ]);
+    return this.request(
+      "nvim_exec_lua",
+      callLua(
+        "agent",
+        this.root,
+        prepared,
+        Date.now() + this.clockOffset + 10000,
+        this.remote,
+      ),
+    );
   }
 
   private request(method: string, args: unknown[]): Promise<unknown> {

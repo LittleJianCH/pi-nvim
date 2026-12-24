@@ -56,6 +56,8 @@ Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录
 
 ## 开发与验证
 
+内嵌 Lua 源码位于 `src/lua/pinvim/`。`npm ci`、检查和测试会自动打包；修改 Lua 后可单独运行 `npm run build:lua`，再在 Pi 中应用更改。`src/lua/bundle.json` 是生成文件，不要手改。每个 Neovim 进程首次连接时由 `init.lua` 在内存中编译模块，之后只发送 `dispatch.lua` 和 Msgpack 参数。重新连接复用模块，不写入用户的 Neovim 配置。
+
 ```sh
 npm ci
 npm run check       # TypeScript strict、Prettier、Pi Roam plugin check
@@ -72,14 +74,14 @@ npm run test:machine # 此设备的真实 Machine 通道、隔离配置、同步
 | `contract.ts`、`plugin.ts` | Thing、权限、消息和视图声明 |
 | `server.ts` | 单次签名连接、权限跟踪、实例和视图切换 |
 | `worker.ts`、`tools.ts` | 会话工具注册与共享编辑器发现 |
-| `src/access.ts`、`src/bridge.ts`、`src/bridge-lua.ts` | 授权校验、请求白名单和固定 Neovim 操作 |
+| `src/access.ts`、`src/bridge.ts`、`src/lua/pinvim/agent.lua`、`src/lua/pinvim/selection.lua`、`src/lua/pinvim/highlight.lua` | 授权校验、请求白名单和固定 Neovim 操作 |
 | `src/engine.ts`、`src/transport.ts` | 本机 / Machine 进程、Msgpack-RPC、UI attach/detach |
 | `machine.ts`、`src/machine-server.ts`、`src/machine-worker.ts` | Worker 会话权限、进程队列和二进制管道转发 |
 | `src/config-sync.ts` | 本机配置快照与目标端隔离安装 |
 | `src/protocol.ts` | 浏览器消息类型、输入边界 |
 | `web.tsx`、`editor.module.css` | 启动面板、重连、尺寸与偏好 |
 | `src/overlays.tsx`、`src/overlay-state.ts` | 命令行、UTF-8 光标和补全列表 |
-| `src/status-bridge.ts`、`src/status.ts`、`src/statusline.tsx` | 当前窗口元数据、模式和响应式状态栏 |
+| `src/lua/pinvim/status.lua`、`src/status.ts`、`src/statusline.tsx` | 当前窗口元数据、模式和响应式状态栏 |
 | `src/theme.ts` | Pi 主题令牌和网格高亮映射 |
 | `src/renderer.ts`、`src/input.ts` | Canvas 增量绘制、键盘、输入法与鼠标 |
 

@@ -1,12 +1,3 @@
-// Data travels as msgpack arguments, never interpolated into Lua or Ex.
-export const machineRootLua = String.raw`
-local uv = vim.uv
-local root = assert(uv.fs_realpath('.'))
-local sec, usec = uv.gettimeofday()
-return {root, sec * 1000 + usec / 1000}
-`;
-
-export const bridgeLua = String.raw`
 local root, r, deadline, remote = ...
 local api, uv, fn = vim.api, vim.uv, vim.fn
 local sec, usec = uv.gettimeofday()
@@ -62,19 +53,7 @@ local function context()
   return data
 end
 if tool == 'context' or tool == 'selection' then
-  local ctx = context()
-  local kind = ({v='v', V='V', ['\022']='\022', s='v', S='V', ['\019']='\022'})[mode]
-  if not kind then
-    assert(tool ~= 'selection', 'No active visual selection')
-    return ctx
-  end
-  local a, z = fn.getpos('v'), fn.getpos('.')
-  local range = {start=math.min(a[2],z[2]), ['end']=math.max(a[2],z[2]), mode=mode}
-  if tool == 'context' then ctx.selection = range; return ctx end
-  assert(range['end'] - range.start < 500 and api.nvim_buf_get_offset(b,range['end']) - api.nvim_buf_get_offset(b,range.start-1) <= 65536, 'Selection too large')
-  range.text = table.concat(fn.getregion(a,z,{type=kind,exclusive=vim.o.selection=='exclusive'}),'\n')
-  assert(#range.text <= 65536, 'Selection too large')
-  return range
+  return require('pinvim.embedded').selection(b, mode, tool, context())
 end
 local total = api.nvim_buf_line_count(b)
 if tool == 'buffer' then
@@ -162,11 +141,7 @@ assert(line <= total, 'Line out of range')
 if tool == 'highlight' then
   local last = positive(r['end'] or line)
   assert(line <= last and last <= total, 'Invalid highlight range')
-  local ns = api.nvim_create_namespace('pinvim.agent.highlight')
-  api.nvim_buf_clear_namespace(b,ns,0,-1)
-  local id = api.nvim_buf_set_extmark(b,ns,line-1,0,{end_row=last,hl_group='Visual',hl_eol=true})
-  vim.defer_fn(function() pcall(api.nvim_buf_del_extmark,b,ns,id) end,3000)
+  require('pinvim.embedded').highlight(b, line, last)
 end
 api.nvim_win_set_cursor(0,{line,column-1})
 return context()
-`;

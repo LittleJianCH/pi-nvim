@@ -185,3 +185,26 @@ test(
     );
   },
 );
+
+test(
+  "reattaching reuses the embedded Lua module instance",
+  { skip, timeout: 15000 },
+  async (t) => {
+    const engine = new Engine(options, () => {});
+    t.after(() => engine.dispose());
+    const first = screen();
+    await engine.attach(80, 16, first.redraw);
+    engine.input({
+      type: "keys",
+      keys: ":lua _G.saved_agent = require('pinvim.embedded').agent<CR>",
+    });
+    await engine.detach();
+    const second = screen();
+    await engine.attach(80, 16, second.redraw);
+    engine.input({
+      type: "keys",
+      keys: ":lua vim.api.nvim_set_current_line(saved_agent == require('pinvim.embedded').agent and 'reused' or 'reloaded')<CR>",
+    });
+    await t.waitFor(() => assert.ok(second.lines.includes("reused")));
+  },
+);
