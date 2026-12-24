@@ -1,5 +1,3 @@
-import { adapt, type Palette } from "./theme.ts";
-
 export interface Highlight {
   foreground?: number;
   background?: number;
@@ -52,8 +50,6 @@ export class Renderer {
   private dirty = new Set<number>();
   private highlights = new Map<number, Highlight>();
   private resolvedStyles = new Map<number, ResolvedStyle>();
-  private definitions = new Map<number, { attr: Highlight; info: unknown }>();
-  private palette?: Palette;
   private rawFg?: number;
   private rawBg?: number;
   private fg = "#ffffff";
@@ -108,26 +104,14 @@ export class Renderer {
     this.disposed = true;
     this.density?.removeEventListener("change", this.watchDensity);
     this.rows = [];
-    this.definitions.clear();
     this.highlights.clear();
     this.resolvedStyles.clear();
     this.dirty.clear();
   }
 
-  // Keep native highlights intact so theme changes never touch init.lua or the buffer.
-  setPalette(palette?: Palette) {
-    this.palette = palette;
-    this.defaults();
-    for (const [id, { attr, info }] of this.definitions) {
-      this.highlights.set(id, palette ? adapt(attr, info, palette) : attr);
-    }
-    this.resolvedStyles.clear();
-    this.invalidate();
-  }
-
   private defaults() {
-    this.fg = color(this.palette?.fg ?? this.rawFg, "#ffffff");
-    this.bg = color(this.palette?.bg ?? this.rawBg, "#000000");
+    this.fg = color(this.rawFg, "#ffffff");
+    this.bg = color(this.rawBg, "#000000");
     this.resolvedStyles.clear();
     const parent = this.ctx.canvas.parentElement;
     if (parent) parent.style.backgroundColor = this.bg;
@@ -197,11 +181,7 @@ export class Renderer {
             break;
           case "hl_attr_define":
             if (this.highlights.has(a)) this.markAll();
-            this.definitions.set(a, { attr: b, info: d });
-            this.highlights.set(
-              a,
-              this.palette ? adapt(b, d, this.palette) : b,
-            );
+            this.highlights.set(a, b);
             this.resolvedStyles.delete(a);
             break;
           case "grid_cursor_goto":

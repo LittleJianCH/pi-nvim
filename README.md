@@ -45,7 +45,7 @@ defaults delete com.earendil.pi-roam ApplePressAndHoldEnabled
 
 - 默认读取目标机器用户的 `init.lua`。选择「使用干净配置启动」可用 `--clean -i NONE` 排查配置问题。启动参数只在创建新进程时生效。
 - 点击画布聚焦。试试 `:edit README.md`、`i`、`Esc`、`:w`。`Ctrl-V` 保留给 Vim；粘贴使用 `Cmd-V` 或浏览器支持的 `Ctrl-Shift-V`。鼠标行为由 Neovim 的 `mouse` 选项控制，可运行 `:set mouse=a`。
-- 在会话分栏中切换标签时，Neovim 视图保持挂载。鼠标移到编辑器上，点击右下角齿轮打开设置，可调整等宽字体、字号和行高。默认跟随 Pi Roam 深浅色外观，使用珊瑚红、蓝色和琥珀黄区分关键字、函数与类型、字符串与数字，并按背景调整对比度。取消「跟随 Pi Roam 主题」即可还原 Neovim 原始网格配色，无需重启，也不写入配置文件。
+- 在会话分栏中切换标签时，Neovim 视图保持挂载。鼠标移到编辑器上，点击右下角齿轮打开设置，可调整等宽字体、字号和行高。默认跟随 Pi Roam 深浅色外观，使用珊瑚红、蓝色和琥珀黄区分关键字、函数与类型、字符串与数字，由 Neovim 应用两套独立的明暗色板。取消「跟随 Pi Roam 主题」即可还原 Neovim 原始网格配色，无需重启，也不写入配置文件。
 - 默认启用「Pi Roam 原生状态栏」。底部显示模式、当前文件名、未保存标记、只读状态、Visual 选区行数、错误/警告数、行号与屏幕列。宽度足够时还会显示文件类型、编码、光标所在行的百分比和可用的 `gitsigns` 分支。点击右下角齿轮关闭此项可恢复 Neovim 自带的状态栏（包括 lualine）。此功能只在当前进程内注册事件，向浏览器发送元数据而非选中内容，本身不会向 Agent 共享内容。
 - `:`、`/` 等命令行和标准补全列表使用网页组件绘制，操作仍由 Neovim 处理。可用 `:set wildoptions=pum wildmode=full` 后输入 `:set nu` 再按 Tab 体验补全。自绘浮窗的插件仍使用网格显示。
 - Nerd Font 需安装在**浏览器所在设备**。启动选项和字体偏好保存在当前浏览器，文件内容不写入浏览器存储。
@@ -74,7 +74,7 @@ defaults delete com.earendil.pi-roam ApplePressAndHoldEnabled
 
 Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录的 Pi 所有者并具备条目 Admin 权限的人连接。不要运行不可信的可执行文件、项目配置或插件。会话 Machine 模式通过 Pi Roam Worker 运行 `nvim --embed`，不自行管理 SSH，也不复制项目文件。当前面向 POSIX 目标。Agent 连接不暴露任意命令、按键、Lua 或 RPC，也不拦截其他工具写盘。
 
-使用 `ext_linegrid`、`ext_hlstate`、`ext_cmdline` 和 `ext_popupmenu`。标准补全列表为键盘操作，尚未支持鼠标点选。浏览器保留快捷键可能无法转发；未提供终端图片协议、独立 GUI 多窗口或跨设备剪贴板同步。单次输入帧限制为 1 Mi 个 UTF-16 码元（含 JSON），超限会断开 UI。剪贴板复制依赖 Neovim 自身的 provider。已用 Chrome 自动化验证中文合成提交，原生候选窗位置和不同输入法仍需真机体验。
+使用 `ext_linegrid`、`ext_cmdline` 和 `ext_popupmenu`。标准补全列表为键盘操作，尚未支持鼠标点选。浏览器保留快捷键可能无法转发；未提供终端图片协议、独立 GUI 多窗口或跨设备剪贴板同步。单次输入帧限制为 1 Mi 个 UTF-16 码元（含 JSON），超限会断开 UI。剪贴板复制依赖 Neovim 自身的 provider。已用 Chrome 自动化验证中文合成提交，原生候选窗位置和不同输入法仍需真机体验。
 
 ## 开发与验证
 
@@ -104,7 +104,7 @@ npm run test:machine # 此设备的真实 Machine 通道、隔离配置、同步
 | `web.tsx`、`editor.module.css` | 启动面板、重连、尺寸与偏好 |
 | `src/overlays.tsx`、`src/overlay-state.ts` | 命令行、UTF-8 光标和补全列表 |
 | `src/lua/pi-nvim/status.lua`、`src/status.ts`、`src/statusline.tsx` | 当前窗口元数据、模式和响应式状态栏 |
-| `src/theme.ts` | Pi 主题令牌和网格高亮映射 |
+| `src/theme.ts`、`src/lua/pi-nvim/theme.lua` | Pi 明暗同步和 Neovim 原生高亮色板 |
 | `src/renderer.ts`、`src/input.ts` | Canvas 增量绘制、键盘、输入法与鼠标 |
 
 协议参考：Neovim `:help ui-linegrid`、`:help api-ui`、`:help rpc`。修改本地来源后，在 Pi 的插件管理中应用更改前先保存编辑器中的文件。

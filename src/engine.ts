@@ -90,7 +90,6 @@ export class Engine {
         {
           rgb: true,
           ext_linegrid: true,
-          ext_hlstate: true,
           ext_cmdline: true,
           ext_popupmenu: true,
         },
@@ -127,6 +126,9 @@ export class Engine {
             [],
           ],
         ]);
+        break;
+      case "theme":
+        this.send([2, "nvim_exec_lua", callLua("theme", msg.mode)]);
         break;
       case "statusline":
         if (msg.enabled !== this.statusEnabled) {

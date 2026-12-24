@@ -1,92 +1,82 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { adapt, type Palette } from "../src/theme.ts";
+import { Engine } from "../src/engine.ts";
+import { parse } from "../src/protocol.ts";
 
-const dark: Palette = {
-  bg: 0x111111,
-  fg: 0xeeeeee,
-  muted: 0x999999,
-  accent: 0x66ccff,
-  line: 0x202020,
-  surface: 0x292929,
-  selection: 0x173956,
-};
-const ui = (ui_name: string) => ({ kind: "ui", ui_name, hi_name: "NonText" });
-const syntax = { kind: "syntax", hi_name: "CustomHighlight" };
+const binary = process.env.NVIM_BIN || "nvim";
+const skip = !process.env.NVIM_BIN && !!spawnSync(binary, ["--version"]).error;
 
-test("UI identity wins over links and reverse video without changing native attributes", () => {
-  const native = Object.freeze({
-    background: 0xffffff,
-    foreground: 0,
-    reverse: true,
-    bold: true,
-  });
-  for (const [name, foreground, background] of [
-    ["LineNr", dark.muted, dark.bg],
-    ["CursorLineNr", dark.accent, dark.line],
-    ["StatusLine", dark.fg, dark.surface],
-    ["StatusLineNC", dark.muted, dark.line],
-  ] as const) {
-    assert.deepEqual(adapt(native, [ui("Normal"), ui(name)], dark), {
-      background,
-      foreground,
-      reverse: false,
-      bold: true,
+test("theme frames accept modes, not arbitrary colorscheme commands", () => {
+  for (const mode of ["light", "dark", "native", "colorscheme foo", null]) {
+    const frame = { type: "theme", mode };
+    assert.deepEqual(
+      parse(JSON.stringify(frame)),
+      mode && mode !== "colorscheme foo" ? frame : null,
+    );
+  }
+});
+
+test(
+  "embedded grid switches palettes and restores native colors",
+  { skip, timeout: 10000 },
+  async (t) => {
+    const engine = new Engine(
+      { binary, cwd: process.cwd(), clean: true },
+      () => {},
+    );
+    t.after(() => engine.dispose());
+    let colors: number[] | undefined;
+    await engine.attach(60, 10, (batch) => {
+      for (const event of batch) {
+        if (Array.isArray(event) && event[0] === "default_colors_set")
+          colors = event.at(-1).slice(0, 2);
+      }
     });
-  }
-});
+    engine.input({
+      type: "keys",
+      keys: ":hi Normal guifg=#123456 guibg=#101112<CR>",
+    });
+    for (const [mode, fg, bg] of [
+      ["native", 0x123456, 0x101112],
+      ["light", 0x242424, 0xfcfcfc],
+      ["dark", 0xe6e6e6, 0x16191d],
+      ["native", 0x123456, 0x101112],
+    ] as const) {
+      engine.input({ type: "theme", mode });
+      await t.waitFor(() => assert.deepEqual(colors, [fg, bg]));
+    }
+  },
+);
 
-test("syntax and decorations survive line and selection fills; higher priority search wins", () => {
-  const attr = {
-    foreground: 0x99ff99,
-    undercurl: true,
-    special: 0xff0000,
-    italic: true,
-    background: 0x224422,
-  };
-  const info = [ui("CursorLine"), syntax];
-  assert.deepEqual(adapt(attr, info, dark), { ...attr, background: dark.line });
-  assert.deepEqual(adapt(attr, [...info, ui("Visual")], dark), {
-    ...attr,
-    background: dark.selection,
-    reverse: false,
-  });
-  assert.deepEqual(adapt(attr, [...info, ui("Search")], dark), attr);
-  assert.deepEqual(adapt(attr, [syntax], dark), attr);
-});
-
-test("tint only unreadable syntax when switching canvas brightness", () => {
-  const green = { foreground: 0x99ff99 };
-  const light = { ...dark, bg: 0xffffff, fg: 0x111111 };
-  assert.deepEqual(adapt(green, [syntax], dark), green);
-  const adjusted = adapt(green, [syntax], light).foreground!;
-  assert.ok(adjusted < green.foreground);
-  assert.ok(((adjusted >> 8) & 255) > (adjusted & 255));
-  assert.ok(adapt({ foreground: 0 }, [syntax], dark).foreground! > 0x777777);
-  assert.deepEqual(adapt({}, undefined, light), {});
-  assert.deepEqual(adapt(green, [{ kind: "terminal" }], light), green);
-});
-
-test("Pi syntax inks distinguish Vim, Tree-sitter and LSP groups across themes", () => {
-  const light = { ...dark, bg: 0xfcfcfc, fg: 0x111111 };
-  for (const [name, ink] of [
-    ["Statement", 0xf48475],
-    ["@keyword.return.lua", 0xf48475],
-    ["Function", 0x3490b6],
-    ["@lsp.type.class.ts", 0x3490b6],
-    ["luaString", 0xf4b349],
-    ["Number", 0xf4b349],
-    ["Comment", dark.muted],
-  ] as const) {
-    const layers = [{ kind: "syntax", hi_name: name }];
-    assert.equal(adapt({}, layers, dark).foreground, ink);
-    assert.ok(adapt({}, layers, light).foreground! < ink);
-  }
-  const layers = [{ kind: "syntax", hi_name: "String" }, ui("Visual")];
-  assert.deepEqual(adapt({}, layers, dark), {
-    foreground: 0xf4b349,
-    background: dark.selection,
-    reverse: false,
-  });
-  assert.deepEqual(adapt({}, [...layers, ui("Search")], dark), {});
-});
+test(
+  "Lua palettes distinguish syntax, preserve native links and follow colorscheme changes",
+  { skip },
+  () => {
+    const result = spawnSync(binary, ["--clean", "--headless", "-l", "-"], {
+      encoding: "utf8",
+      input: `
+local api = vim.api
+local theme = dofile('src/lua/pi-nvim/theme.lua')
+local function hl(name) return api.nvim_get_hl(0, {name=name}) end
+api.nvim_set_hl(0, 'Keyword', {link='Number'})
+theme('light')
+assert(hl('Keyword').fg == 0xdf7062)
+assert(hl('Function').fg == 0x2983a8)
+assert(hl('@lsp.type.class').fg == 0x2983a8)
+assert(hl('@string').fg == 0xc58a26)
+theme('dark')
+assert(hl('Keyword').fg == 0xf48475)
+theme('native')
+assert(hl('Keyword').link == 'Number')
+theme('light')
+vim.cmd('colorscheme default')
+local native = hl('Normal')
+assert(vim.wait(500, function() return hl('Normal').bg == 0xfcfcfc end))
+theme('native')
+assert(vim.deep_equal(hl('Normal'), native))
+`,
+    });
+    assert.equal(result.status, 0, result.stderr);
+  },
+);

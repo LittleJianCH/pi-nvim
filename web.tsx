@@ -535,7 +535,8 @@ function Workbench({ held, thing, workspace }: Props) {
     let nativeBar: boolean | undefined;
     let lines = 0;
     let columns = 0;
-    let palette: Parameters<Renderer["setPalette"]>[0];
+    let scheme: "light" | "dark";
+    let sentTheme: "light" | "dark" | "native" | undefined;
 
     const renderer = new Renderer(grid, (x, y) => {
       text.style.left = `var(--nvim-ime-x, ${x}px)`;
@@ -571,6 +572,8 @@ function Workbench({ held, thing, workspace }: Props) {
           setStatus(t(retrying ? "retry" : "connecting")),
         onReady: (readyOptions, shareable) => {
           lines = columns = 0;
+          sentTheme = undefined;
+          syncTheme();
           nativeBar = undefined;
           syncBar();
           setStatus("");
@@ -670,9 +673,16 @@ function Workbench({ held, thing, workspace }: Props) {
     share.current = (mode) => client.setSharing(mode);
 
     const stopTheme = watchTheme(el, (value) => {
-      palette = value;
-      if (current.current.font.adaptive) renderer.setPalette(value);
+      scheme = value;
+      syncTheme();
     });
+
+    function syncTheme() {
+      const mode = current.current.font.adaptive ? scheme : "native";
+      if (!client.isReady || mode === sentTheme) return;
+      client.send({ type: "theme", mode });
+      sentTheme = mode;
+    }
 
     function resize() {
       if (!el.clientWidth || !el.clientHeight) return;
@@ -710,7 +720,7 @@ function Workbench({ held, thing, workspace }: Props) {
       const f = current.current.font;
       const family = f.family.trim() || getComputedStyle(el).fontFamily;
       renderer.configure(family, f.size, Math.max(f.size, f.height));
-      renderer.setPalette(f.adaptive ? palette : undefined);
+      syncTheme();
       text.style.fontSize = f.size + "px";
       el.style.setProperty("--nvim-family", family);
       setCell({

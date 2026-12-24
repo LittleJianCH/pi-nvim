@@ -4,6 +4,9 @@ export function installLua(remote: boolean) {
   return [bundle.init, [bundle.modules, remote]];
 }
 
-export function callLua(method: "agent" | "status", ...args: unknown[]) {
+export function callLua(
+  method: "agent" | "status" | "theme",
+  ...args: unknown[]
+) {
   return [bundle.dispatch, [method, ...args]];
 }

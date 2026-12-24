@@ -14,6 +14,7 @@ export type Input =
 export type Request =
   | Input
   | { type: "focus" }
+  | { type: "theme"; mode: "light" | "dark" | "native" }
   | { type: "statusline"; enabled: boolean }
   | { type: "resize"; cols: number; rows: number };
 export type Options = {
@@ -81,6 +82,10 @@ export function parse(input: string): ClientMessage | null {
     case "sharing":
       if (m.mode === "off" || m.mode === "read" || m.mode === "navigate")
         return { type: "sharing", mode: m.mode };
+      break;
+    case "theme":
+      if (m.mode === "light" || m.mode === "dark" || m.mode === "native")
+        return { type: "theme", mode: m.mode };
       break;
     case "focus":
       return { type: "focus" };
