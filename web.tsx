@@ -2,7 +2,6 @@ import { Statusline } from "./src/statusline.tsx";
 import type { EditorStatus } from "./src/status.ts";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
-  CodeIcon,
   SettingsIcon,
   thingPage,
   useAction,
@@ -20,10 +19,26 @@ import { bindInput } from "./src/input.ts";
 import type { Frame, Options, Request, Sharing } from "./src/protocol.ts";
 import styles from "./editor.module.css";
 
+function NeovimIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path fill="#5E8CAF" d="M4 2h4v20H4z" />
+      <path fill="#D88E7E" d="M8 6h4v4h4v8h-4v-4H8z" />
+      <path fill="#E2B86B" d="M16 2h4v20h-4z" />
+    </svg>
+  );
+}
+
 export default defineFacet((_host, self) => {
   thingPage(self, Editor, {
     title: messages.message("title"),
-    icon: CodeIcon,
+    icon: NeovimIcon,
     views: [
       {
         id: view,
