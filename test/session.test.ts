@@ -14,6 +14,7 @@ import {
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;
   readonly CLOSED = 3;
+  delayClose = false;
   readyState = 1;
   bufferedAmount = 0;
   readonly sent: Frame[] = [];
@@ -24,9 +25,15 @@ class FakeSocket extends EventEmitter {
   }
 
   close(code?: number, reason?: string) {
-    if (this.readyState === this.CLOSED) return;
-    this.readyState = this.CLOSED;
+    if (this.readyState !== this.OPEN) return;
+    this.readyState = 2;
     this.closed = { code, reason };
+    if (!this.delayClose) this.finishClose();
+  }
+
+  finishClose() {
+    assert.equal(this.readyState, 2);
+    this.readyState = this.CLOSED;
     this.emit("close");
   }
 
@@ -41,10 +48,12 @@ function fakeEngine() {
   let detaches = 0;
   let disposed = 0;
   let onPrompt: ((args: unknown[]) => void) | undefined;
+  const attachStarted = Promise.withResolvers<void>();
   let attachGate: Promise<void> | undefined;
   const engine: SessionEngine = {
     async attach(_cols, _rows, _redraw, _onStatus, prompt) {
       attaches++;
+      attachStarted.resolve();
       if (attachGate) await attachGate;
       onPrompt = prompt;
     },
@@ -65,6 +74,8 @@ function fakeEngine() {
   return {
     engine,
     inputs,
+    attachStarted: attachStarted.promise,
+    attached: () => !!onPrompt,
     counts: () => ({ attaches, detaches, disposed }),
     emitPrompt: (args: unknown[]) => onPrompt?.(args),
     setAttachGate: (gate?: Promise<void>) => {
@@ -85,7 +96,7 @@ const makeTicket = (overrides: Partial<Ticket> = {}): Ticket => ({
   ...overrides,
 });
 
-test("EditorSession takeover revokes old grant and ignores old socket close", async () => {
+test("EditorSession takeover revokes old grant and ignores old socket close", async (t) => {
   const fake = fakeEngine();
   let removed = 0;
   const session = new EditorSession(
@@ -97,6 +108,7 @@ test("EditorSession takeover revokes old grant and ignores old socket close", as
   const grants = new Map<string, Grant>();
 
   const first = new FakeSocket();
+  first.delayClose = true;
   session.show(
     first as unknown as WebSocketHandle,
     makeTicket(),
@@ -104,8 +116,7 @@ test("EditorSession takeover revokes old grant and ignores old socket close", as
     () => true,
     async () => {},
   );
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(first.sent.at(-1)?.type, "ready");
+  await t.waitFor(() => assert.equal(first.sent.at(-1)?.type, "ready"));
 
   first.receive({ type: "sharing", mode: "read" });
   assert.equal(grants.get("editor-1")?.mode, "read");
@@ -120,18 +131,22 @@ test("EditorSession takeover revokes old grant and ignores old socket close", as
     () => true,
     async () => {},
   );
-  await new Promise((r) => setTimeout(r, 10));
+  await t.waitFor(() => assert.equal(second.sent.at(-1)?.type, "ready"));
   assert.deepEqual(first.closed, {
     code: 4001,
     reason: "Opened in another view",
   });
-  assert.equal(grants.has("editor-1"), false);
-  assert.equal(second.sent.at(-1)?.type, "ready");
+  assert.equal(grants.get("editor-1")?.active(), false);
+  second.receive({ type: "sharing", mode: "navigate" });
+  assert.equal(grants.get("editor-1")?.mode, "navigate");
 
   const { detaches } = fake.counts();
-  first.emit("close");
-  await new Promise((r) => setTimeout(r, 10));
+  first.finishClose();
+  await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(fake.counts().detaches, detaches);
+  assert.equal(grants.get("editor-1")?.active(), true);
+  second.receive({ type: "keys", keys: "i" });
+  assert.deepEqual(fake.inputs, [{ type: "keys", keys: "i" }]);
 
   session.end("done", true);
   session.end("done again", true);
@@ -144,7 +159,7 @@ test("EditorSession takeover revokes old grant and ignores old socket close", as
   });
 });
 
-test("EditorSession park/restore token is one-use and identity-bound", async () => {
+test("EditorSession park/restore token is one-use and identity-bound", async (t) => {
   const fake = fakeEngine();
   const session = new EditorSession(
     baseOptions,
@@ -163,7 +178,7 @@ test("EditorSession park/restore token is one-use and identity-bound", async () 
     () => true,
     async () => {},
   );
-  await new Promise((r) => setTimeout(r, 10));
+  await t.waitFor(() => assert.equal(first.sent.at(-1)?.type, "ready"));
   first.receive({ type: "sharing", mode: "navigate" });
   assert.equal(grants.get("editor-1")?.mode, "navigate");
 
@@ -180,7 +195,7 @@ test("EditorSession park/restore token is one-use and identity-bound", async () 
     () => true,
     async () => {},
   );
-  await new Promise((r) => setTimeout(r, 10));
+  await t.waitFor(() => assert.equal(wrongSignIn.sent.at(-1)?.type, "ready"));
   wrongSignIn.receive({ type: "restore", token });
   assert.deepEqual(wrongSignIn.sent.at(-1), { type: "sharing", mode: "off" });
   assert.equal(grants.has("editor-1"), false);
@@ -199,7 +214,7 @@ test("EditorSession park/restore token is one-use and identity-bound", async () 
     () => true,
     async () => {},
   );
-  await new Promise((r) => setTimeout(r, 10));
+  await t.waitFor(() => assert.equal(resumed.sent.at(-1)?.type, "ready"));
   resumed.receive({ type: "restore", token: token2 });
   assert.deepEqual(resumed.sent.at(-1), { type: "sharing", mode: "read" });
   assert.equal(grants.get("editor-1")?.mode, "read");
@@ -210,7 +225,7 @@ test("EditorSession park/restore token is one-use and identity-bound", async () 
   session.end("cleanup");
 });
 
-test("EditorSession validates prompt intent, busy state, and outside-session rejection", async () => {
+test("EditorSession validates prompt intent, busy state, and outside-session rejection", async (t) => {
   const fake = fakeEngine();
   const session = new EditorSession(
     baseOptions,
@@ -220,7 +235,7 @@ test("EditorSession validates prompt intent, busy state, and outside-session rej
   );
   const grants = new Map<string, Grant>();
   const delivered: string[] = [];
-  let gate = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
 
   const socket = new FakeSocket();
   session.show(
@@ -233,7 +248,7 @@ test("EditorSession validates prompt intent, busy state, and outside-session rej
       await gate.promise;
     },
   );
-  await new Promise((r) => setTimeout(r, 10));
+  await t.waitFor(() => assert.equal(socket.sent.at(-1)?.type, "ready"));
 
   // Unsolicited RPC prompt without promptEnter is rejected.
   fake.emitPrompt(["hello", null]);
@@ -254,16 +269,16 @@ test("EditorSession validates prompt intent, busy state, and outside-session rej
   });
 
   gate.resolve();
-  await new Promise((r) => setTimeout(r, 10));
+  await t.waitFor(() =>
+    assert.deepEqual(socket.sent.at(-1), {
+      type: "promptResult",
+      result: "promptSent",
+    }),
+  );
   assert.deepEqual(delivered, ["run tests"]);
-  assert.deepEqual(socket.sent.at(-1), {
-    type: "promptResult",
-    result: "promptSent",
-  });
 
   // Outside session reports promptOutside without delivering.
   const outside = new FakeSocket();
-  gate = Promise.withResolvers<void>();
   session.show(
     outside as unknown as WebSocketHandle,
     makeTicket({ direct: false }),
@@ -273,7 +288,7 @@ test("EditorSession validates prompt intent, busy state, and outside-session rej
       delivered.push(text);
     },
   );
-  await new Promise((r) => setTimeout(r, 10));
+  await t.waitFor(() => assert.equal(outside.sent.at(-1)?.type, "ready"));
   outside.receive({ type: "promptEnter", line: "Pi hello" });
   fake.emitPrompt(["hello", null]);
   assert.deepEqual(outside.sent.at(-1), {
@@ -284,30 +299,52 @@ test("EditorSession validates prompt intent, busy state, and outside-session rej
   session.end("cleanup");
 });
 
-test("EditorSession does not emit ready if socket closes while attach is in flight", async () => {
-  const fake = fakeEngine();
-  const gate = Promise.withResolvers<void>();
-  fake.setAttachGate(gate.promise);
-  const session = new EditorSession(
-    baseOptions,
-    () => {},
-    undefined,
-    () => fake.engine,
-  );
-  const socket = new FakeSocket();
-  session.show(
-    socket as unknown as WebSocketHandle,
-    makeTicket(),
-    new Map(),
-    () => false,
-    async () => {},
-  );
-  socket.close();
-  gate.resolve();
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(
-    socket.sent.some((f) => f.type === "ready"),
-    false,
-  );
-  session.end("cleanup");
-});
+for (const timing of ["before", "during"]) {
+  test(`EditorSession skips stale ready when the socket closes ${timing} attach`, async (t) => {
+    const fake = fakeEngine();
+    const gate = Promise.withResolvers<void>();
+    fake.setAttachGate(gate.promise);
+    const session = new EditorSession(
+      baseOptions,
+      () => {},
+      undefined,
+      () => fake.engine,
+    );
+    const socket = new FakeSocket();
+    // sendFrame itself drops writes to a closed socket. Detect construction of
+    // a stale ready frame too (non-resume tickets only check sharing there).
+    let eligibilityChecks = 0;
+    session.show(
+      socket as unknown as WebSocketHandle,
+      makeTicket(),
+      new Map(),
+      () => {
+        eligibilityChecks++;
+        return false;
+      },
+      async () => {},
+    );
+    if (timing === "during") {
+      await fake.attachStarted;
+      assert.deepEqual(fake.counts(), {
+        attaches: 1,
+        detaches: 1,
+        disposed: 0,
+      });
+      assert.equal(fake.attached(), false);
+    }
+    socket.close();
+    gate.resolve();
+    await t.waitFor(() => assert.equal(fake.counts().detaches, 2));
+    assert.equal(fake.attached(), false);
+    assert.deepEqual(socket.sent, []);
+    assert.equal(eligibilityChecks, 0);
+    session.end("cleanup");
+    session.end("again");
+    assert.deepEqual(fake.counts(), {
+      attaches: timing === "during" ? 1 : 0,
+      detaches: 2,
+      disposed: 1,
+    });
+  });
+}
