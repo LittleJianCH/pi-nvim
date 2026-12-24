@@ -204,7 +204,32 @@ test(
     const panel = p.locator("[data-nvim-editor]");
     const bar = panel.locator("[data-nvim-status]");
     await bar.getByText("NORMAL").waitFor();
-    await p.keyboard.type("::check prompt delivery");
+    // Synthetic keydowns in one task cannot be separated by a redraw.
+    await panel.locator("canvas").evaluate((el) => {
+      for (const key of "：：")
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+    });
+    await panel.locator("textarea:focus").waitFor({ state: "attached" });
+    await p.keyboard.type("wide");
+    await panel.getByText(/Pi wide/).waitFor();
+    await p.keyboard.press("Escape");
+    await ready();
+    await p.keyboard.type(":");
+    await panel.locator("textarea:focus").waitFor({ state: "attached" });
+    const cdp = await p.context().newCDPSession(p);
+    await cdp.send("Input.imeSetComposition", {
+      text: "：",
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+    await cdp.send("Input.insertText", { text: "：" });
+    await p.keyboard.type("check prompt delivery");
     await panel.getByText(/Pi check prompt delivery/).waitFor();
     await panel.locator("textarea:focus").waitFor({ state: "attached" });
     await p.keyboard.press("Enter");
@@ -228,7 +253,6 @@ test(
     await bar.getByText("INSERT").waitFor();
     await bar.getByTitle(/Unsaved changes|未保存/).waitFor();
     await panel.locator("textarea:focus").waitFor({ state: "attached" });
-    const cdp = await p.context().newCDPSession(p);
     await cdp.send("Input.imeSetComposition", {
       text: "zhongwen",
       selectionStart: 8,
@@ -247,7 +271,9 @@ test(
       await p.keyboard.type("0vl");
       await bar.getByText("VISUAL", { exact: true }).waitFor();
       await ready();
-      await p.keyboard.type("::explain selection");
+      await p.keyboard.type(":");
+      await panel.locator("textarea:focus").waitFor({ state: "attached" });
+      await p.keyboard.insertText("：explain selection");
       await panel.getByText(/Pi explain selection/).waitFor();
       await p.keyboard.press("Enter");
       await panel.getByText("Sent to Pi", { exact: true }).waitFor();

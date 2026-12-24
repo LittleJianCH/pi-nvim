@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Engine } from "../src/engine.ts";
+import { OverlayState } from "../src/overlay-state.ts";
 
 const options = {
   binary: process.env.NVIM_BIN || "nvim",
@@ -106,36 +107,59 @@ test(
   },
 );
 
+function configuredEngine(t: test.TestContext, init: string) {
+  const root = mkdtempSync(join(tmpdir(), "pi-nvim-config-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, "nvim");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "init.lua"), init);
+  const env = process.env;
+  let engine: Engine;
+  try {
+    process.env = {
+      ...env,
+      NVIM_APPNAME: "nvim",
+      XDG_CONFIG_HOME: root,
+      XDG_DATA_HOME: root,
+      XDG_STATE_HOME: root,
+      XDG_CACHE_HOME: root,
+    };
+    engine = new Engine({ ...options, cwd: root, clean: false }, () => {});
+  } finally {
+    process.env = env;
+  }
+  t.after(() => engine.dispose());
+  return engine;
+}
+
+test(
+  "existing command-line mappings win independently of the Pi command",
+  { skip },
+  async (t) => {
+    const engine = configuredEngine(
+      t,
+      `vim.keymap.set('c', ':', 'ascii')
+    vim.keymap.set('c', '：', function() return 'wide' end, {expr=true})`,
+    );
+    const overlay = new OverlayState();
+    await engine.attach(80, 16, (events) => overlay.redraw(events));
+    engine.input({ type: "keys", keys: "::：" });
+    await t.waitFor(() =>
+      assert.equal(overlay.getSnapshot().commands.at(-1)?.text, "asciiwide"),
+    );
+  },
+);
+
 test(
   "normal launch loads init.lua from the server environment",
   { skip, timeout: 15000 },
   async (t) => {
-    const root = mkdtempSync(join(tmpdir(), "pi-nvim-config-"));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const dir = join(root, "nvim");
-    mkdirSync(dir);
-    writeFileSync(
-      join(dir, "init.lua"),
+    const engine = configuredEngine(
+      t,
       `vim.api.nvim_buf_set_lines(0,0,-1,true,{'fromInitLua'})
        vim.api.nvim_create_user_command('Pi', function() vim.api.nvim_set_current_line('customPi') end, {})
        vim.keymap.set('c', ':', 'Pi')`,
     );
-    const env = process.env;
-    let engine: Engine;
-    try {
-      process.env = {
-        ...env,
-        NVIM_APPNAME: "nvim",
-        XDG_CONFIG_HOME: root,
-        XDG_DATA_HOME: root,
-        XDG_STATE_HOME: root,
-        XDG_CACHE_HOME: root,
-      };
-      engine = new Engine({ ...options, cwd: root, clean: false }, () => {});
-    } finally {
-      process.env = env;
-    }
-    t.after(() => engine.dispose());
     const ui = screen();
     await engine.attach(80, 18, ui.redraw);
     await t.waitFor(() =>
@@ -250,5 +274,44 @@ test(
       "整行",
       { file: "", start: 1, end: 1, mode: "V", text: "A中文B" },
     ]);
+  },
+);
+
+test(
+  "full-width colon expands only at an empty Ex prompt or default Visual range",
+  { skip, timeout: 15000 },
+  async (t) => {
+    const engine = new Engine(options, () => {});
+    t.after(() => engine.dispose());
+    const overlay = new OverlayState();
+    await engine.attach(80, 16, (events) => overlay.redraw(events));
+    const keys = (keys: string) => engine.input({ type: "keys", keys });
+    const line = (expected: string) =>
+      t.waitFor(() =>
+        assert.equal(overlay.getSnapshot().commands.at(-1)?.text, expected),
+      );
+    keys("i：x<Esc>R：<Esc>0y$:<C-r>0");
+    await line("：：");
+    keys("<Esc>:");
+    await line("");
+    engine.input({ type: "paste", text: "：" });
+    await line("：");
+    keys("<Esc>/：搜索");
+    await line("：搜索");
+    await t.waitFor(() =>
+      assert.equal(overlay.getSnapshot().commands.at(-1)?.prefix, "/"),
+    );
+    keys("<Esc>:echo '：'");
+    await line("echo '：'");
+    keys("<Esc>V:<Home>：");
+    await line("：'<,'>");
+    keys("<Esc>:");
+    await line("");
+    keys("：问题：内容");
+    await line("Pi 问题：内容");
+    keys("<Esc>V:");
+    await line("'<,'>");
+    keys("：");
+    await line("'<,'>Pi ");
   },
 );
