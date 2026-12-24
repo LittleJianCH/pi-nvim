@@ -94,6 +94,17 @@ test(
           ),
       );
     }
+    // Force one real launch error in the isolated plugin so recovery is tested
+    // without any pre-launch interaction or access to the user's init.lua.
+    const testRecovery = !session || machine;
+    const entry = join(tmp, "plugin/web.tsx");
+    writeFileSync(
+      entry,
+      readFileSync(entry, "utf8").replace(
+        'binary: "nvim", clean: false',
+        `binary: ${JSON.stringify(testRecovery ? join(tmp, "missing-nvim") : nvim)}, clean: ${!testRecovery}`,
+      ),
+    );
     run("plugin", "install", join(tmp, "plugin"), "--yes");
     const browser = await chromium.launch({ channel: "chrome" });
     t.after(() => browser.close());
@@ -128,31 +139,25 @@ test(
         .click();
     }
     await p.getByText("Neovim", { exact: true }).first().click();
-    if (session) {
-      // No launcher interaction: open on the session machine, then explicitly
-      // quit to exercise the advanced setup and failure paths below.
-      const editor = p.locator(
-        "[data-nvim-editor][data-machine=true][data-ready=true]",
-      );
-      await editor.locator("canvas").click({ position: { x: 8, y: 8 } });
-      await p.keyboard.type(":qa");
-      await p.keyboard.press("Enter");
-      const follow = p.getByLabel(/Follow session machine/);
-      await follow.waitFor();
-      assert.ok(await follow.isChecked());
-      if (!machine) await follow.uncheck();
+    if (testRecovery) {
+      await p.getByText(/ENOENT|No such file/).waitFor();
+      assert.equal(await button(/Open Neovim|打开 Neovim/i).count(), 0);
+      await p.getByText("Next startup", { exact: true }).click();
+      if (machine) {
+        await p.locator("[data-nvim-editor] select").selectOption("synced");
+        await button(/^Sync configuration$/).click();
+        await p.getByText("init.lua", { exact: true }).waitFor();
+        await button(/^Confirm sync$/).click();
+        await p.getByText(/Configuration synced/).waitFor();
+        await button(/^Done$/).click();
+      } else {
+        if (!session)
+          await p.getByLabel(/Working directory|工作目录/).fill(tmp);
+        await p.locator("[data-nvim-editor] select").selectOption("clean");
+      }
+      await p.getByLabel(/Neovim executable|可执行文件/).fill(nvim);
     }
-    if (machine) {
-      await p.locator("[data-nvim-editor] select").selectOption("synced");
-      await button(/^Sync configuration$/).click();
-      await p.getByText("init.lua", { exact: true }).waitFor();
-      await button(/^Confirm sync$/).click();
-      await p.getByText(/Configuration synced/).waitFor();
-      await button(/^Done$/).click();
-    } else await p.getByLabel(/Working directory|工作目录/).fill(tmp);
-    await p.getByLabel(/Neovim executable|可执行文件/).fill(nvim);
-    if (!machine) await p.getByRole("checkbox").last().check();
-    const open = button(/Open Neovim|打开 Neovim/i);
+    const open = button(/^Reconnect$|^重新连接$/);
     const ready = async () => {
       await p.waitForFunction(
         () =>
@@ -160,13 +165,7 @@ test(
             "Neovim commands" && document.querySelector("canvas") !== null,
       );
     };
-    await p
-      .getByLabel(/Neovim executable|可执行文件/)
-      .fill(join(tmp, "missing-nvim"));
-    await open.click();
-    await p.getByText(/ENOENT|No such file/).waitFor();
-    await p.getByLabel(/Neovim executable|可执行文件/).fill(nvim);
-    await open.click();
+    if (testRecovery) await open.click();
     await ready();
     if (machine) {
       await t.waitFor(() =>
@@ -373,8 +372,10 @@ test(
     await panel.locator("canvas").click({ position: { x: 8, y: 8 } });
     await ready();
     assert.equal(await panel.getAttribute("data-sharing"), "off");
+    await p.keyboard.type(":q"); // Unsaved buffer: Neovim refuses, the tab stays.
+    await p.keyboard.press("Enter");
     await p.keyboard.type(
-      machine ? `:saveas ${tmp}/check.txt` : ":saveas check.txt",
+      session ? `:saveas ${tmp}/check.txt` : ":saveas check.txt",
     );
     await p.keyboard.press("Enter");
     await t.waitFor(() =>
@@ -383,9 +384,17 @@ test(
         "hello 中文!\n",
       ),
     );
-    await p.keyboard.type(":qa");
+    // :q in a split must not close the Pi tab until the process really exits.
+    await p.keyboard.type(":split");
     await p.keyboard.press("Enter");
-    await open.waitFor();
+    await p.keyboard.type(":q");
+    await p.keyboard.press("Enter");
+    await p.keyboard.type(":q");
+    await panel.locator("textarea:focus").waitFor({ state: "attached" });
+    await p.keyboard.press("Enter");
+    await panel.waitFor({ state: "detached" });
+    if (session)
+      assert.equal(await p.locator('[data-pane-tab^="thing:"]').count(), 0);
     assert.deepEqual(errors, []);
   },
 );

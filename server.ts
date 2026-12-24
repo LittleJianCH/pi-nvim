@@ -126,14 +126,18 @@ class Session {
   constructor(options: Options, remove: () => void, start?: MachineStarter) {
     this.options = options;
     this.remove = remove;
-    this.engine = new Engine(options, (reason) => this.end(reason), start);
+    this.engine = new Engine(
+      options,
+      (reason, cleanExit) => this.end(reason, cleanExit),
+      start,
+    );
   }
-  end(reason: string) {
+  end(reason: string, cleanExit = false) {
     if (this.ended) return;
     this.ended = true;
     this.remove();
     if (this.socket) {
-      frame(this.socket, { type: "end", reason });
+      frame(this.socket, { type: "end", reason, cleanExit });
       this.socket.close(4000, "Editor stopped");
       this.socket = undefined;
     }

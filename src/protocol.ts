@@ -37,7 +37,7 @@ export type Frame =
   | { type: "ready"; options: Options; canShare: boolean }
   | { type: "sharing"; mode: Sharing; conflict?: boolean }
   | { type: "redraw"; events: unknown[] }
-  | { type: "end"; reason: string };
+  | { type: "end"; reason: string; cleanExit: boolean };
 function within(value: unknown, max: number, min = 0): value is number {
   return (
     typeof value === "number" &&

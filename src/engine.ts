@@ -18,7 +18,7 @@ export class Engine {
   private readonly transport: Transport;
   private readonly remote: boolean;
   private clockOffset = 0;
-  private readonly onExit: (reason: string) => void;
+  private readonly onExit: (reason: string, cleanExit: boolean) => void;
   private redraw?: Redraw;
   private onStatus?: (state: EditorStatus) => void;
   private onPrompt?: (args: unknown[]) => void;
@@ -32,12 +32,16 @@ export class Engine {
 
   constructor(
     options: Options,
-    onExit: (reason: string) => void,
+    onExit: (reason: string, cleanExit: boolean) => void,
     start?: MachineStarter,
   ) {
     this.onExit = onExit;
     this.remote = !!start;
-    this.transport = launch(options, (reason) => this.stop(reason), start);
+    this.transport = launch(
+      options,
+      (reason, cleanExit) => this.stop(reason, true, cleanExit),
+      start,
+    );
     if (!start) {
       try {
         this.root = realpathSync.native(options.cwd);
@@ -247,7 +251,7 @@ export class Engine {
     }
   }
 
-  private stop(reason: string, notify = true): void {
+  private stop(reason: string, notify = true, cleanExit = false): void {
     if (this.stopped) return;
     this.stopped = new Error(reason);
     this.redraw = undefined;
@@ -257,6 +261,6 @@ export class Engine {
     }
     this.pending.clear();
     this.transport.close();
-    if (notify) this.onExit(reason);
+    if (notify) this.onExit(reason, cleanExit);
   }
 }

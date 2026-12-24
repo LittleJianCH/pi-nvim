@@ -18,7 +18,7 @@ export interface Transport {
 
 export function launch(
   { binary, clean, cwd, synced, machine }: Options,
-  stop: (reason: string) => void,
+  stop: (reason: string, cleanExit?: boolean) => void,
   start?: MachineStarter,
 ): Transport {
   const args = clean ? ["--clean", "-i", "NONE", "--embed"] : ["--embed"];
@@ -31,7 +31,7 @@ export function launch(
   };
   const exited = (code: number | string) => {
     const detail = code === 0 ? "" : stderr.trim();
-    stop(`Neovim exited (${code})${detail ? `: ${detail}` : ""}`);
+    stop(`Neovim exited (${code})${detail ? `: ${detail}` : ""}`, code === 0);
   };
   if (!start) {
     if (machine || synced) throw new Error("Machine starter required");

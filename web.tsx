@@ -6,6 +6,7 @@ import {
   thingPage,
   useAction,
   useMessages,
+  useLinks,
   useWorkspace,
   type ThingViewProps,
 } from "@earendil-works/pi-roam/v1/web";
@@ -92,14 +93,6 @@ function SessionName({ workspace }: Pick<Props, "workspace">) {
     </small>
   );
 }
-type SessionTarget = {
-  machine: string;
-  label: string;
-  folder: string;
-  local: boolean;
-  pinned: boolean;
-};
-
 function ConfigSync({
   held,
   machine,
@@ -220,15 +213,16 @@ function Workbench({ held, thing, workspace }: Props) {
   const key = `pinvim.editor.${thing}`;
   const { overlap } = useAction(held);
   const use = held.can.use;
-  const r = t;
+  const links = useLinks();
   const remote = held.can.remote;
   const [options, setOptions] = useState<Options>(() => load(key, defaults));
-  const [local, setLocal] = useState<Options>(() =>
-    options.machine ? defaults : options,
-  );
-  const [session, setSession] = useState<SessionTarget>();
-  const [lookupError, setLookupError] = useState("");
-  const [draft, setDraft] = useState<Options>();
+  // Keep next-start preferences separate from a running process's resume data.
+  const nextKey = `${key}.next`;
+  const [draft, setDraft] = useState<Options>(() => load(nextKey, options));
+  function change(next: Options) {
+    setDraft(next);
+    localStorage.setItem(nextKey, JSON.stringify(next));
+  }
   const syncConfig = useRef<() => void>(null);
   const [font, setFont] = useState(() =>
     load("pinvim.editor.font", initialFont),
@@ -293,8 +287,6 @@ function Workbench({ held, thing, workspace }: Props) {
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
     () => (sessionStorage.getItem(key) ? { ...options, resume: true } : null),
   );
-  const [follow, setFollow] = useState(!target || !!target.machine);
-  // Only auto-open once. Exit, detach and failed connections must stay on setup.
   const [autoOpen, setAutoOpen] = useState(!target);
   const host = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
@@ -305,47 +297,36 @@ function Workbench({ held, thing, workspace }: Props) {
   const canRemote = !!remote;
   const granted = !!(target?.machine ? remote : use);
   useEffect(() => {
-    if (target || !canRemote) return;
+    if (!autoOpen || !granted || target) return;
     let active = true;
-    setSession(undefined);
-    setLookupError("");
-    void current.current
-      .overlap((ctx) => current.current.remote!.target({}, ctx))
-      .then((result) => {
-        if (!active) return;
-        if (result.kind === "failed") setLookupError(result.error);
-        else setSession(result.value);
-      })
-      .catch((error) => {
-        if (active) setLookupError(String(error));
-      });
+    async function resolveTarget() {
+      const result = canRemote
+        ? await current.current.overlap((ctx) =>
+            current.current.remote!.target({}, ctx),
+          )
+        : undefined;
+      if (!active) return;
+      if (result?.kind === "failed") throw new Error(result.error);
+      const session = result?.value;
+      const machine = session?.machine || undefined;
+      const saved = draft.machine === machine ? draft : defaults;
+      const launch = session?.machine
+        ? { ...saved, machine, label: session.label, cwd: session.folder }
+        : saved;
+      setDraft(launch);
+      setOptions(launch);
+      setAutoOpen(false);
+      start({ ...launch, resume: !!session?.pinned });
+    }
+    void resolveTarget().catch((error) => {
+      if (!active) return;
+      setStatus(String(error));
+      setAutoOpen(false);
+    });
     return () => {
       active = false;
     };
-  }, [target, canRemote, workspace]);
-  const machine =
-    canRemote && session?.machine && (session.pinned || follow)
-      ? session
-      : undefined;
-  const saved = draft && draft.machine === machine?.machine ? draft : options;
-  const launch: Options = machine
-    ? {
-        ...(saved.machine === machine.machine ? saved : defaults),
-        machine: machine.machine,
-        label: machine.label,
-        cwd: machine.folder,
-      }
-    : local;
-  const change = machine ? setDraft : setLocal;
-  const checking = canRemote && !session && !lookupError;
-  const blocked = checking || (!!lookupError && follow);
-  useEffect(() => {
-    if (!autoOpen || checking || !granted) return;
-    setAutoOpen(false);
-    if (!machine || blocked) return;
-    setOptions(launch);
-    start({ ...launch, resume: machine.pinned });
-  }, [autoOpen, checking, granted, machine, blocked, launch]);
+  }, [autoOpen, granted, target, canRemote, workspace, draft]);
   useEffect(() => {
     localStorage.setItem("pinvim.editor.font", JSON.stringify(font));
     refresh.current();
@@ -563,7 +544,21 @@ function Workbench({ held, thing, workspace }: Props) {
           }
         }
         if (msg.type === "statusline" && nativeBar) setMetadata(msg.value);
-        if (msg.type === "end") finish(msg.reason);
+        if (msg.type === "end") {
+          finish(msg.reason);
+          if (ready && msg.cleanExit) {
+            // Thing views have no close callback. Use only this thing's tab,
+            // never the currently focused pane (which may be another editor).
+            const id = CSS.escape(`thing:${thing}`);
+            const close = el.ownerDocument.querySelector<HTMLButtonElement>(
+              `[data-pane-close="${id}"], [data-coding-chip-close="${id}"]`,
+            );
+            if (close) close.click();
+            else if (!el.closest("[data-pane-body]"))
+              links.replace({ kind: "workspace", workspace });
+          }
+          return;
+        }
         if (msg.type === "ready") {
           lines = columns = 0;
           ready = true;
@@ -645,7 +640,53 @@ function Workbench({ held, thing, workspace }: Props) {
     };
   }, [key, target, granted, workspace]);
   if (!granted) return <p>{t("denied")}</p>;
-  if (autoOpen && canRemote) return <p>{r("checking")}</p>;
+  if (autoOpen) return <p>{t("checking")}</p>;
+  const preferences = (
+    <details className={styles.preferences}>
+      <summary>{t("startup")}</summary>
+      {!draft.machine && (
+        <label>
+          {t("cwd")}
+          <input
+            value={draft.cwd}
+            onChange={(e) => change({ ...draft, cwd: e.target.value })}
+          />
+        </label>
+      )}
+      <label>
+        {t("binary")}
+        <input
+          value={draft.binary}
+          onChange={(e) => change({ ...draft, binary: e.target.value })}
+        />
+      </label>
+      <label>
+        {t("config")}
+        <select
+          value={draft.clean ? "clean" : draft.synced ? "synced" : "native"}
+          onChange={(e) =>
+            change({
+              ...draft,
+              clean: e.target.value === "clean",
+              synced: e.target.value === "synced",
+            })
+          }
+        >
+          <option value="native">{t("native")}</option>
+          {draft.machine && <option value="synced">{t("synced")}</option>}
+          <option value="clean">{t("clean")}</option>
+        </select>
+      </label>
+      {draft.machine && draft.synced && (
+        <ConfigSync
+          key={draft.machine}
+          held={held}
+          machine={draft.machine}
+          label={draft.label ?? ""}
+        />
+      )}
+    </details>
+  );
   const machineName = options.label || options.machine;
   const machineControl = options.machine && (
     <button
@@ -697,124 +738,11 @@ function Workbench({ held, thing, workspace }: Props) {
       className={styles.editor}
     >
       {!target ? (
-        <form
-          className={styles.launch}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (blocked) return;
-            setOptions(launch);
-            start({ ...launch, resume: !!machine?.pinned });
-          }}
-        >
-          <h2>Neovim</h2>
-          {checking ? (
-            <p>{r("checking")}</p>
-          ) : lookupError ? (
-            <>
-              <output>
-                {r("failed")} {lookupError}
-              </output>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={!follow}
-                  onChange={(e) => setFollow(!e.target.checked)}
-                />{" "}
-                {r("local")}
-              </label>
-            </>
-          ) : canRemote && session?.machine ? (
-            <label>
-              <input
-                type="checkbox"
-                disabled={session.pinned}
-                checked={!!machine}
-                onChange={(e) => setFollow(e.target.checked)}
-              />{" "}
-              {r(session.pinned ? "pinned" : "follow")}
-              <br />
-              <bdi>
-                {session.label || session.machine}
-                {!machine && ` · ${session.folder}`}
-              </bdi>
-            </label>
-          ) : null}
-          {!blocked && (
-            <>
-              {!machine && <p>{t("device")}</p>}
-              <label>
-                {t("cwd")}
-                <input
-                  value={launch.cwd}
-                  readOnly={!!machine}
-                  placeholder="~/Developer/project"
-                  onChange={(e) => change({ ...launch, cwd: e.target.value })}
-                />
-              </label>
-              <label>
-                {t("binary")}
-                <input
-                  value={launch.binary}
-                  placeholder="nvim or absolute path"
-                  onChange={(e) =>
-                    change({ ...launch, binary: e.target.value })
-                  }
-                />
-              </label>
-              {machine ? (
-                <>
-                  <label>
-                    {r("config")}
-                    <select
-                      value={
-                        launch.clean
-                          ? "clean"
-                          : launch.synced
-                            ? "synced"
-                            : "native"
-                      }
-                      onChange={(e) =>
-                        change({
-                          ...launch,
-                          clean: e.target.value === "clean",
-                          synced: e.target.value === "synced",
-                        })
-                      }
-                    >
-                      <option value="native">{r("native")}</option>
-                      <option value="synced">{r("synced")}</option>
-                      <option value="clean">{t("clean")}</option>
-                    </select>
-                  </label>
-                  {launch.synced && (
-                    <ConfigSync
-                      key={machine.machine}
-                      held={held}
-                      machine={machine.machine}
-                      label={machine.label}
-                    />
-                  )}
-                </>
-              ) : (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={launch.clean}
-                    onChange={(e) =>
-                      setLocal({ ...local, clean: e.target.checked })
-                    }
-                  />{" "}
-                  {t("clean")}
-                </label>
-              )}
-            </>
-          )}
-          <p>{t("note")}</p>
-          {status && <output>{status}</output>}
-          <button type="submit" disabled={blocked}>
-            {t("open")}
-          </button>
-        </form>
+        <div className={styles.recovery}>
+          <output>{status}</output>
+          <button onClick={() => setAutoOpen(true)}>{t("reconnect")}</button>
+          {preferences}
+        </div>
       ) : (
         <>
           <div
@@ -925,6 +853,7 @@ function Workbench({ held, thing, workspace }: Props) {
                   {conflict && <p role="alert">{t("conflict")}</p>}
                   <p>{t("notice")}</p>
                   <small title={options.cwd}>{options.cwd}</small>
+                  {preferences}
                 </>
               ) : (
                 <p>{t("outside")}</p>
@@ -952,6 +881,7 @@ function Workbench({ held, thing, workspace }: Props) {
             >
               <strong>{t("settings")}</strong>
               <small title={options.cwd}>{options.cwd}</small>
+              {preferences}
               <label>
                 {t("nativeBar")}
                 <input
