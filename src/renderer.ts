@@ -21,6 +21,15 @@ interface Mode {
   attr_id?: number;
 }
 
+interface ResolvedStyle {
+  attr: Highlight;
+  fg: string;
+  bg: string;
+  font: string;
+  sp: string;
+  hasUnderline: boolean;
+}
+
 type Cell = readonly [text: string, highlight: number];
 const blank: Cell = [" ", 0];
 
@@ -42,6 +51,7 @@ export class Renderer {
   private rows: Cell[][] = [];
   private dirty = new Set<number>();
   private highlights = new Map<number, Highlight>();
+  private resolvedStyles = new Map<number, ResolvedStyle>();
   private definitions = new Map<number, { attr: Highlight; info: unknown }>();
   private palette?: Palette;
   private rawFg?: number;
@@ -90,6 +100,7 @@ export class Renderer {
     const ascent = m.fontBoundingBoxAscent ?? fontSize * 0.8;
     const descent = m.fontBoundingBoxDescent ?? fontSize * 0.2;
     this.baseline = Math.round((this.cellHeight + ascent - descent) / 2);
+    this.resolvedStyles.clear();
     this.invalidate();
   }
 
@@ -99,6 +110,7 @@ export class Renderer {
     this.rows = [];
     this.definitions.clear();
     this.highlights.clear();
+    this.resolvedStyles.clear();
     this.dirty.clear();
   }
 
@@ -109,12 +121,14 @@ export class Renderer {
     for (const [id, { attr, info }] of this.definitions) {
       this.highlights.set(id, palette ? adapt(attr, info, palette) : attr);
     }
+    this.resolvedStyles.clear();
     this.invalidate();
   }
 
   private defaults() {
     this.fg = color(this.palette?.fg ?? this.rawFg, "#ffffff");
     this.bg = color(this.palette?.bg ?? this.rawBg, "#000000");
+    this.resolvedStyles.clear();
     const parent = this.ctx.canvas.parentElement;
     if (parent) parent.style.backgroundColor = this.bg;
   }
@@ -177,8 +191,8 @@ export class Renderer {
           case "default_colors_set":
             this.rawFg = a;
             this.rawBg = b;
-            this.defaults();
             this.sp = color(c, "");
+            this.defaults();
             this.markAll();
             break;
           case "hl_attr_define":
@@ -188,6 +202,7 @@ export class Renderer {
               a,
               this.palette ? adapt(b, d, this.palette) : b,
             );
+            this.resolvedStyles.delete(a);
             break;
           case "grid_cursor_goto":
             this.dirty.add(this.cursorRow);
@@ -271,11 +286,30 @@ export class Renderer {
       this.onCursor(this.cursorCol * w, this.cursorRow * h);
   }
 
-  private style(id: number) {
+  private style(id: number): ResolvedStyle {
+    const cached = this.resolvedStyles.get(id);
+    if (cached) return cached;
     const attr = this.highlights.get(id) ?? {};
-    const fg = color(attr.foreground, this.fg);
-    const bg = color(attr.background, this.bg);
-    return { attr, fg: attr.reverse ? bg : fg, bg: attr.reverse ? fg : bg };
+    const rawFg = color(attr.foreground, this.fg);
+    const rawBg = color(attr.background, this.bg);
+    const fg = attr.reverse ? rawBg : rawFg;
+    const bg = attr.reverse ? rawFg : rawBg;
+    const resolved: ResolvedStyle = {
+      attr,
+      fg,
+      bg,
+      font: `${attr.italic ? "italic " : ""}${attr.bold ? "bold " : ""}${this.font}`,
+      sp: color(attr.special, this.sp || fg),
+      hasUnderline: Boolean(
+        attr.underline ||
+        attr.undercurl ||
+        attr.underdouble ||
+        attr.underdotted ||
+        attr.underdashed,
+      ),
+    };
+    this.resolvedStyles.set(id, resolved);
+    return resolved;
   }
 
   private paintRow(row: Cell[], y: number, cursor: boolean): void {
@@ -300,6 +334,8 @@ export class Renderer {
     }
     let currentId: number | undefined;
     let current = this.style(0);
+    let currentFont = "";
+    let currentFill = "";
     for (let i = 0; i < row.length; i++) {
       const [text, id] = row[i]!;
       if (!text) continue; // empty string is the second half of a wide character
@@ -308,13 +344,22 @@ export class Renderer {
       if (currentId !== id) {
         currentId = id;
         current = this.style(id);
-        ctx.font = `${current.attr.italic ? "italic " : ""}${current.attr.bold ? "bold " : ""}${this.font}`;
-        ctx.fillStyle = current.fg;
+        if (currentFont !== current.font) {
+          currentFont = current.font;
+          ctx.font = currentFont;
+        }
+        if (currentFill !== current.fg) {
+          currentFill = current.fg;
+          ctx.fillStyle = currentFill;
+        }
       }
       const { attr, fg, bg } = current;
       if (text !== " ") ctx.fillText(text, x, y + this.baseline, width);
       if (attr.strikethrough) ctx.fillRect(x, y + Math.floor(h / 2), width, 1);
-      this.underline(attr, fg, x, y + h - 2, width);
+      if (current.hasUnderline) {
+        this.underline(current, x, y + h - 2, width);
+        currentFill = fg;
+      }
       if (!cursor || this.cursorCol !== i) continue;
       const mode = this.modes[this.mode];
       const style = mode?.attr_id
@@ -340,27 +385,20 @@ export class Renderer {
         if (text !== " ") ctx.fillText(text, x, y + this.baseline, width);
       }
       ctx.fillStyle = fg;
+      currentFill = fg;
     }
     ctx.restore();
   }
 
   private underline(
-    attr: Highlight,
-    fg: string,
+    style: ResolvedStyle,
     x: number,
     y: number,
     width: number,
   ): void {
-    if (!(
-      attr.underline ||
-      attr.undercurl ||
-      attr.underdouble ||
-      attr.underdotted ||
-      attr.underdashed
-    ))
-      return;
+    const { attr, fg, sp } = style;
     const ctx = this.ctx;
-    ctx.fillStyle = color(attr.special, this.sp || fg);
+    ctx.fillStyle = sp;
     if (attr.undercurl) {
       for (let i = 0; i < width; i++)
         ctx.fillRect(x + i, y - Math.abs(((x + i) % 4) - 2), 1, 1);

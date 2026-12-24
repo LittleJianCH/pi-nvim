@@ -180,6 +180,7 @@ test(
     );
     await t.waitFor(() => assert.equal(latest?.errors, 1));
     engine.input({ type: "statusline", enabled: false });
+    await engine.bridge({ tool: "context" });
     keys(
       ":call setline(1, printf('restored:%d-%d-%d', &laststatus, &showmode, &ruler))<CR>",
     );

@@ -4,7 +4,7 @@
   overflow: hidden;
   pointer-events: none;
   font: var(--semantic-typography-code-secondary);
-  font-family:var(--nvim-family,monospace);
+  font-family: var(--nvim-family, monospace);
   color: var(--semantic-color-text-primary);
   white-space: pre;
 }

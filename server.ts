@@ -7,7 +7,6 @@ import {
   type PiRoamPrincipal,
   until,
   sessionOf,
-  type WorkspaceId,
   contribute,
   defineFacet,
   forbidden,
@@ -30,31 +29,17 @@ import {
   SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { serveMachines } from "./src/machine-server.ts";
-import { snapshot, install } from "./src/config-sync.ts";
-import type { MachineStarter } from "./src/transport.ts";
-import { invokeShared, type Grant } from "./src/access.ts";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { Editor, messages } from "./contract.ts";
 import { nvim } from "./plugin.ts";
-import { Engine } from "./src/engine.ts";
-import { promptText } from "./src/prompt.ts";
-import {
-  parse,
-  type PromptResult,
-  type Frame,
-  type Options,
-} from "./src/protocol.ts";
+import { invokeShared, type Grant } from "./src/access.ts";
+import { install, snapshot } from "./src/config-sync.ts";
+import { serveMachines } from "./src/machine-server.ts";
+import type { Options } from "./src/protocol.ts";
+import { EditorSession, sendFrame, type Ticket } from "./src/session.ts";
 
 const route = nvim.route("attach");
-function frame(socket: WebSocketHandle, data: Frame) {
-  if (socket.readyState !== socket.OPEN) return;
-  if (socket.bufferedAmount > 8 * 1024 * 1024) {
-    socket.close(4010, "Slow client; reconnect to refresh");
-    return;
-  }
-  socket.send(JSON.stringify(data));
-}
+
 function expand(path: string) {
   return path === "~"
     ? homedir()
@@ -107,234 +92,75 @@ async function sendPrompt(
   }
 }
 
-// One writer per editor. A newer view takes over; old close events cannot detach it.
-class Session {
-  private engine: Engine;
-  private socket?: WebSocketHandle;
-  // Only the next attachment to this process may present a one-use page token.
-  // Parking revokes the live grant; this record cannot serve agent requests.
-  private parked?: {
-    token: string;
-    workspace: WorkspaceId;
-    signIn: string;
-    mode: Grant["mode"];
-  };
-  private queue = Promise.resolve();
-  private ended = false;
-  readonly options: Options;
-  private remove: () => void;
-  constructor(options: Options, remove: () => void, start?: MachineStarter) {
-    this.options = options;
-    this.remove = remove;
-    this.engine = new Engine(
-      options,
-      (reason, cleanExit) => this.end(reason, cleanExit),
-      start,
-    );
-  }
-  end(reason: string, cleanExit = false) {
-    if (this.ended) return;
-    this.ended = true;
-    this.remove();
-    if (this.socket) {
-      frame(this.socket, { type: "end", reason, cleanExit });
-      this.socket.close(4000, "Editor stopped");
-      this.socket = undefined;
-    }
-    this.engine.dispose();
-  }
-  show(
-    socket: WebSocketHandle,
-    ticket: Ticket,
-    grants: Map<string, Grant>,
-    canShare: () => boolean,
-    deliver: (text: string, signal: AbortSignal) => Promise<void>,
-  ) {
-    const { thing, workspace } = ticket;
-    let previous =
-      ticket.resume &&
-      canShare() &&
-      this.parked?.workspace === workspace &&
-      this.parked.signIn === ticket.signIn
-        ? this.parked
-        : undefined;
-    this.parked = undefined;
-    let own: Grant | undefined;
-    function revoke() {
-      if (own && grants.get(thing) === own) grants.delete(thing);
-      own = undefined;
-    }
-    this.socket?.close(4001, "Opened in another view");
-    this.socket = socket;
-    let ready = false;
-    let intent: { line: string; expires: number } | undefined;
-    let sending: AbortController | undefined;
-    const active = () =>
-      ready && this.socket === socket && socket.readyState === socket.OPEN;
-    const report = (result: PromptResult) => {
-      if (active()) frame(socket, { type: "promptResult", result });
-    };
-    const prompt = (args: unknown[]) => {
-      if (!active()) return;
-      const current = intent;
-      intent = undefined;
-      const text =
-        current &&
-        Date.now() < current.expires &&
-        promptText(current.line, args);
-      if (!text) return report("promptMismatch");
-      if (!ticket.direct) return report("promptOutside");
-      if (sending) return report("promptBusy");
-      sending = new AbortController();
-      void deliver(
-        text,
-        AbortSignal.any([sending.signal, AbortSignal.timeout(30000)]),
-      )
-        .then(
-          () => report("promptSent"),
-          () => report("promptFailed"),
-        )
-        .finally(() => {
-          sending = undefined;
-        });
-    };
-    const run = (work: () => Promise<void>) => {
-      this.queue = this.queue
-        .then(work)
-        .catch((error) => this.end(String(error)));
-    };
-    socket.once("close", () => {
-      sending?.abort();
-      revoke();
-      if (this.socket !== socket) return;
-      this.socket = undefined;
-      run(() => this.engine.detach());
-    });
-    socket.on(
-      "message",
-      (data: Buffer | ArrayBuffer | Buffer[], binary: boolean) => {
-        if (
-          !ready ||
-          this.socket !== socket ||
-          socket.readyState !== socket.OPEN
-        )
-          return;
-        const msg = binary
-          ? null
-          : parse(
-              Buffer.from(
-                Array.isArray(data)
-                  ? Buffer.concat(data)
-                  : new Uint8Array(data),
-              ).toString(),
-            );
-        if (!msg) {
-          socket.close(4002, "Invalid or oversized input");
-          return;
-        }
-        if (msg.type === "promptEnter") {
-          intent = { line: msg.line, expires: Date.now() + 5000 };
-          this.engine.input({ type: "keys", keys: "<CR>" });
-          return;
-        }
-        if (msg.type === "park") {
-          sending?.abort();
-          if (own?.active())
-            this.parked = {
-              token: msg.token,
-              mode: own.mode,
-              workspace,
-              signIn: ticket.signIn,
-            };
-          revoke();
-          ready = false;
-          return;
-        }
-        if (msg.type === "sharing" || msg.type === "restore") {
-          const mode =
-            msg.type === "sharing"
-              ? msg.mode
-              : previous?.token === msg.token
-                ? previous.mode
-                : "off";
-          previous = undefined;
-          revoke();
-          if (mode !== "off" && canShare()) {
-            const other = grants.get(thing);
-            if (other?.active()) {
-              frame(socket, { type: "sharing", mode: "off", conflict: true });
-              return;
-            }
-            own = {
-              workspace,
-              machine: this.options.machine,
-              machineName: this.options.label,
-              mode,
-              revoke,
-              active: () =>
-                canShare() &&
-                this.socket === socket &&
-                socket.readyState === socket.OPEN,
-              invoke: (request, authorized) =>
-                this.engine.bridge(request, authorized).then((result) =>
-                  this.options.machine && result && typeof result === "object"
-                    ? {
-                        ...result,
-                        machine: this.options.machine,
-                        machineName: this.options.label,
-                      }
-                    : result,
-                ),
-            };
-            grants.set(thing, own);
-          }
-          frame(socket, { type: "sharing", mode: own?.mode ?? "off" });
-          return;
-        }
-        this.engine.input(msg);
-      },
-    );
-    run(async () => {
-      await this.engine.detach();
-      if (this.socket !== socket) return;
-      await this.engine.attach(
-        90,
-        28,
-        (events) => {
-          if (this.socket === socket) frame(socket, { type: "redraw", events });
-        },
-        (value) => {
-          if (this.socket === socket)
-            frame(socket, { type: "statusline", value });
-        },
-        prompt,
-      );
-      ready = true;
-      frame(socket, {
-        type: "ready",
-        options: this.options,
-        canShare: canShare(),
-      });
-    });
-  }
+interface Watchable<T, C> {
+  watch(ctx: C): Promise<{
+    value: T;
+    start(
+      cb: (
+        event: { kind: "value"; value: T } | { kind: string },
+      ) => Promise<void>,
+    ): void;
+    stop(): Promise<unknown>;
+    closed: Promise<unknown>;
+  }>;
 }
 
-type Ticket = {
-  signIn: string;
-  workspace: WorkspaceId;
-  direct: boolean;
-  thing: string;
-  person: string;
-  options: Options;
-  resume: boolean;
-  pinned?: Session;
-};
+// Keep a reactive Pi Roam watch bound to one WebSocket's lifetime, releasing
+// the underlying resource even if watch() rejects or the socket closes early.
+async function watchWhileOpen<T, C, R extends { release(): void }>(
+  socket: WebSocketHandle,
+  ctx: C,
+  resource: R,
+  source: Watchable<T, C>,
+  handlers: {
+    check?: (value: T) => boolean;
+    denyReason?: string;
+    onValue?: (value: T | undefined) => void;
+    onClosed: () => void;
+  },
+): Promise<boolean> {
+  const watch = await source.watch(ctx).catch((error: unknown) => {
+    resource.release();
+    throw error;
+  });
+  const stop = () => {
+    void watch.stop();
+    resource.release();
+  };
+  if (
+    socket.readyState !== socket.OPEN ||
+    (handlers.check && !handlers.check(watch.value))
+  ) {
+    stop();
+    if (handlers.denyReason) socket.close(4003, handlers.denyReason);
+    return false;
+  }
+  socket.once("close", stop);
+  handlers.onValue?.(watch.value);
+  watch.start(async (event) => {
+    if (event.kind === "value" && "value" in event) {
+      if (handlers.check && !handlers.check(event.value)) {
+        socket.close(4003, handlers.denyReason ?? "Access lost");
+        return;
+      }
+      handlers.onValue?.(event.value);
+    } else if (handlers.check) {
+      socket.close(4003, handlers.denyReason ?? "Access lost");
+    } else {
+      handlers.onValue?.(undefined);
+    }
+  });
+  void watch.closed.then(handlers.onClosed);
+  return true;
+}
+
 export default defineFacet((host) => {
   const channel = serveMachines(host);
   const grants = new Map<string, Grant>();
-  const sessions = new Map<string, Session>();
+  const sessions = new Map<string, EditorSession>();
   const tickets = new Map<string, Ticket>();
   const key = ({ thing, person }: Ticket) => `${thing}:${person}`;
+
   thingServer(host, Editor, {
     accepts: { 1: {}, 2: {} },
     implement: ({ thing, caller, self, workspace }) => {
@@ -345,6 +171,7 @@ export default defineFacet((host) => {
       const place = self.get(WorkspaceKindOf, { workspace }).kind;
       const signIns = self.get(SignIns, {});
       type Call = Ctx<PiRoamPrincipal>;
+
       async function owner(ctx: Call) {
         const who = ctx.principal;
         if (
@@ -360,6 +187,7 @@ export default defineFacet((host) => {
           });
         return { person: who.person, signIn: who.signIn };
       }
+
       const target = async (_: unknown, ctx: Call) => {
         const who = await owner(ctx);
         const empty = {
@@ -417,6 +245,7 @@ export default defineFacet((host) => {
           local: row.kind === ThisDevice.name,
         };
       };
+
       async function resolve(machine: string, ctx: Call) {
         const current = await target({}, ctx);
         if (!machine || machine !== current.machine)
@@ -428,6 +257,7 @@ export default defineFacet((host) => {
           );
         return { ...current, start: link.start };
       }
+
       const connect = async (
         options: Options & { resume: boolean },
         ctx: Call,
@@ -454,6 +284,7 @@ export default defineFacet((host) => {
         setTimeout(() => tickets.delete(id), 30000).unref();
         return answer;
       };
+
       let preview:
         | {
             machine: string;
@@ -463,6 +294,7 @@ export default defineFacet((host) => {
             signIn: string;
           }
         | undefined;
+
       return {
         connect,
         target,
@@ -553,6 +385,7 @@ export default defineFacet((host) => {
         if (id.startsWith(`${thing}:`)) s.end("Editor deleted");
     },
   });
+
   contribute(host, nvim.id("connections"), (self) => {
     const runtime = self.registry(ServerRuntime);
     self.onLive(async (ctx) => {
@@ -569,8 +402,7 @@ export default defineFacet((host) => {
         [`${route}/:ticket`]: async (socket, req, ctx) => {
           const id = req.params.ticket;
           const ticket = tickets.get(id);
-          const who = ctx.principal as
-            import("@earendil-works/pi-roam/v1").PiRoamPrincipal | undefined;
+          const who = ctx.principal as PiRoamPrincipal | undefined;
           if (
             !ticket ||
             who?.kind !== "person" ||
@@ -580,30 +412,29 @@ export default defineFacet((host) => {
             return;
           }
           tickets.delete(id);
-          const access = await ctx.get(OwnerAccess, {
-            callerKey: callerKeyOf({ kind: "person", person: who.person }),
+
+          const personCaller = callerKeyOf({
+            kind: "person",
+            person: who.person,
           });
-          const watch = await access.owner
-            .watch(ctx)
-            .catch((error: unknown) => {
-              access.release();
-              throw error;
-            });
-          const stop = () => {
-            void watch.stop();
-            access.release();
-          };
-          if (!watch.value || socket.readyState !== socket.OPEN) {
-            stop();
-            socket.close(4003, "Access denied");
+          const ownerAccess = await ctx.get(OwnerAccess, {
+            callerKey: personCaller,
+          });
+          if (
+            !(await watchWhileOpen(
+              socket,
+              ctx,
+              ownerAccess,
+              ownerAccess.owner,
+              {
+                check: (isOwner) => Boolean(isOwner),
+                denyReason: "Owner access lost",
+                onClosed: () => socket.close(4003, "Access ended"),
+              },
+            ))
+          )
             return;
-          }
-          socket.once("close", stop);
-          watch.start(async (call) => {
-            if (call.kind !== "value" || !call.value)
-              socket.close(4003, "Owner access lost");
-          });
-          void watch.closed.then(() => socket.close(4003, "Access ended"));
+
           // A signed URL outlives its connect call. Track the owner's use tick
           // on the socket itself; a session editor must also stay local.
           const { workspace, thing, direct } = ticket;
@@ -611,34 +442,37 @@ export default defineFacet((host) => {
           const machine = ticket.options.machine;
           const ownerRights = await ctx.get(Gives, {
             workspace,
-            callerKey: callerKeyOf({ kind: "person", person: who.person }),
+            callerKey: personCaller,
           });
-          const rights = await ownerRights.answers.watch(ctx);
-          const usable = (row: (typeof rights.value)[string] | undefined) =>
-            row?.ticks.includes("use") && (!direct || row.depth === 0);
-          const permitted = (rows: typeof rights.value) =>
-            usable(rows[thing]) &&
-            (!machine ||
-              (direct &&
-                rows[thing]?.ticks.includes("remote") &&
-                rows[machine]?.ticks.includes("use")));
-          if (socket.readyState !== socket.OPEN || !permitted(rights.value)) {
-            await rights.stop();
-            ownerRights.release();
-            socket.close(4003, "Editor access denied");
+          const permitted = (
+            rows: Record<string, { depth: number; ticks: readonly string[] }>,
+          ) => {
+            const row = rows[thing];
+            const usable =
+              row?.ticks.includes("use") && (!direct || row.depth === 0);
+            return Boolean(
+              usable &&
+              (!machine ||
+                (direct &&
+                  row?.ticks.includes("remote") &&
+                  rows[machine]?.ticks.includes("use"))),
+            );
+          };
+          if (
+            !(await watchWhileOpen(
+              socket,
+              ctx,
+              ownerRights,
+              ownerRights.answers,
+              {
+                check: permitted,
+                denyReason: "Editor access lost",
+                onClosed: () => socket.close(4003, "Editor access ended"),
+              },
+            ))
+          )
             return;
-          }
-          socket.once("close", () => {
-            void rights.stop();
-            ownerRights.release();
-          });
-          rights.start(async (event) => {
-            if (event.kind !== "value" || !permitted(event.value))
-              socket.close(4003, "Editor access lost");
-          });
-          void rights.closed.then(() =>
-            socket.close(4003, "Editor access ended"),
-          );
+
           let eligible = false;
           if (direct) {
             const agentRights = await ctx.get(Gives, {
@@ -648,31 +482,34 @@ export default defineFacet((host) => {
                 session: sessionOf(workspace),
               }),
             });
-            const access = await agentRights.answers.watch(ctx);
-            if (socket.readyState !== socket.OPEN) {
-              await access.stop();
-              agentRights.release();
-              return;
-            }
-            socket.once("close", () => {
-              void access.stop();
-              agentRights.release();
-            });
-            const update = (row?: (typeof access.value)[string]) => {
-              const next = row?.depth === 0 && row.ticks.includes("agent");
+            const update = (row?: {
+              depth: number;
+              ticks: readonly string[];
+            }) => {
+              const next = Boolean(
+                row?.depth === 0 && row.ticks.includes("agent"),
+              );
               if (eligible === next) return;
               eligible = next;
               if (!eligible && grants.get(thing)?.workspace === workspace)
                 grants.get(thing)?.revoke?.();
-              frame(socket, { type: "eligibility", canShare: eligible });
+              sendFrame(socket, { type: "eligibility", canShare: eligible });
             };
-            update(access.value[thing]);
-            access.start(async (event) =>
-              update(event.kind === "value" ? event.value[thing] : undefined),
-            );
-            void access.closed.then(() => {
-              if (socket.readyState === socket.OPEN) update();
-            });
+            if (
+              !(await watchWhileOpen(
+                socket,
+                ctx,
+                agentRights,
+                agentRights.answers,
+                {
+                  onValue: (rows) => update(rows?.[thing]),
+                  onClosed: () => {
+                    if (socket.readyState === socket.OPEN) update();
+                  },
+                },
+              ))
+            )
+              return;
           }
 
           let session = sessions.get(sessionId);
@@ -709,7 +546,7 @@ export default defineFacet((host) => {
               socket.close(4004, "Session worker disconnected");
               return;
             }
-            session = new Session(
+            session = new EditorSession(
               {
                 cwd,
                 binary,

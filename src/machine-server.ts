@@ -12,7 +12,11 @@ import type {
   MachineProcess,
   MachineProcessOptions,
 } from "@earendil-works/pi-roam/v1/worker/environments";
-import { MachineLink } from "../machine.ts";
+import {
+  MachineLink,
+  type MachineCommand,
+  type MachineEvent,
+} from "../machine.ts";
 import { messages } from "../contract.ts";
 
 // One consumer per queue. Payloads are bounded so a stalled worker can't grow
@@ -75,7 +79,7 @@ export class MachineChannel {
   close() {
     this.closed = true;
     this.starts.wake?.();
-    for (const id of this.jobs.keys())
+    for (const id of [...this.jobs.keys()])
       this.finish(
         id,
         Error("Session machine disconnected; unsaved changes may be lost"),
@@ -92,7 +96,7 @@ export class MachineChannel {
     const process: MachineProcess = {
       exited: exit.promise,
       close: () => this.finish(id, Error("Process closed")),
-      closeStdin: () => queue.put({ type: "eof" }),
+      closeStdin: () => queue.put({ type: "eof" } satisfies MachineCommand),
       write: (data) => {
         const bytes =
           typeof data === "string"
@@ -107,7 +111,7 @@ export class MachineChannel {
           queue.put({
             type: "write",
             data: bytes.subarray(i, i + 128 * 1024).toString("base64"),
-          });
+          } satisfies MachineCommand);
       },
     };
     this.jobs.set(id, { queue, options, started, exit, process });
@@ -128,15 +132,17 @@ export class MachineChannel {
       if (next) {
         const { id } = JSON.parse(next);
         const job = this.jobs.get(id);
-        if (job)
+        if (job) {
+          const command: MachineCommand = {
+            type: "start",
+            argv: job.options.argv,
+            ...(job.options.env ? { env: job.options.env } : {}),
+          };
           return {
             id: id as string,
-            data: JSON.stringify({
-              type: "start",
-              argv: job.options.argv,
-              env: job.options.env,
-            }),
+            data: JSON.stringify(command),
           };
+        }
       }
     } else {
       const data = await this.jobs.get(id)?.queue.take(signal);
@@ -148,18 +154,36 @@ export class MachineChannel {
   push(id: string, data: string) {
     const job = this.jobs.get(id);
     if (!job) return;
-    const msg = JSON.parse(data);
-    switch (msg.type) {
+    let msg: Partial<MachineEvent>;
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      this.finish(id, Error("Malformed worker packet"));
+      return;
+    }
+    switch (msg?.type) {
       case "started":
         job.started.resolve(job.process);
         break;
       case "stdout":
+        if (typeof msg.data !== "string") {
+          this.finish(id, Error("Malformed worker packet"));
+          return;
+        }
         job.options.onStdout(Buffer.from(msg.data, "base64"));
         break;
       case "stderr":
+        if (typeof msg.data !== "string") {
+          this.finish(id, Error("Malformed worker packet"));
+          return;
+        }
         job.options.onStderr?.(Buffer.from(msg.data, "base64"));
         break;
       case "exit":
+        if (typeof msg.code !== "number") {
+          this.finish(id, Error("Malformed worker packet"));
+          return;
+        }
         this.finish(id, msg.code);
         break;
       case "error":

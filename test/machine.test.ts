@@ -38,3 +38,17 @@ test("machine link preserves bytes, EOF and process isolation across concurrent 
   assert.equal(JSON.parse((await pending).data).type, "close");
   await assert.rejects(start(), /unavailable/);
 });
+
+test("machine link settles cleanly on early process exit and malformed worker packets", async () => {
+  const link = new MachineChannel();
+  const early = link.start({ argv: ["false"], onStdout: () => {} });
+  const first = await link.pull("");
+  link.push(first.id, JSON.stringify({ type: "exit", code: 1 }));
+  await assert.rejects(early, /exited before startup/);
+
+  const malformed = link.start({ argv: ["nvim"], onStdout: () => {} });
+  const second = await link.pull("");
+  link.push(second.id, "{not json");
+  await assert.rejects(malformed, /Malformed worker packet/);
+  link.close();
+});

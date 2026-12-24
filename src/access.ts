@@ -1,4 +1,4 @@
-import type { BridgeRequest } from "./bridge.ts";
+import { BRIDGE_LIMITS, type BridgeRequest } from "./bridge.ts";
 import type { Sharing } from "./protocol.ts";
 
 /** Grants are tied to one live view, never a saved preference or a socket URL. */
@@ -22,7 +22,7 @@ function index(value: unknown): number {
     typeof value !== "number" ||
     !Number.isSafeInteger(value) ||
     value < 1 ||
-    value > 2147483647
+    value > BRIDGE_LIMITS.maxIndex
   )
     throw Error("Expected a positive line, column or buffer number");
   return value;
@@ -62,7 +62,10 @@ export function decodeRequest(
         end: optional(m.end),
       };
     case "open":
-      if (typeof m.path === "string" && m.path.length <= 4096)
+      if (
+        typeof m.path === "string" &&
+        m.path.length <= BRIDGE_LIMITS.maxPathChars
+      )
         return {
           tool,
           path: m.path,
@@ -71,7 +74,10 @@ export function decodeRequest(
         };
       break;
     case "quickfix":
-      if (Array.isArray(m.items) && m.items.length <= 100)
+      if (
+        Array.isArray(m.items) &&
+        m.items.length <= BRIDGE_LIMITS.maxQuickfixItems
+      )
         return {
           tool,
           items: m.items.map((i) => {
@@ -79,7 +85,7 @@ export function decodeRequest(
               !i ||
               typeof i.text !== "string" ||
               !i.text.length ||
-              Buffer.byteLength(i.text) > 1024 ||
+              Buffer.byteLength(i.text) > BRIDGE_LIMITS.maxQuickfixTextBytes ||
               /[\x00-\x1f]/.test(i.text)
             )
               throw Error("Invalid quickfix entry");

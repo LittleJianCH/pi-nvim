@@ -1,12 +1,10 @@
-import { Statusline } from "./src/statusline.tsx";
-import type { EditorStatus } from "./src/status.ts";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
   SettingsIcon,
   thingPage,
   useAction,
-  useMessages,
   useLinks,
+  useMessages,
   useWorkspace,
   type ThingViewProps,
 } from "@earendil-works/pi-roam/v1/web";
@@ -15,17 +13,20 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ReactNode,
   type Ref,
 } from "react";
-import { Editor, view, messages } from "./contract.ts";
+import { Editor, messages, view } from "./contract.ts";
+import styles from "./editor.module.css";
+import { EditorClient } from "./src/editor-client.ts";
+import { bindInput } from "./src/input.ts";
 import { OverlayState } from "./src/overlay-state.ts";
 import { Overlays } from "./src/overlays.tsx";
-import { watchTheme } from "./src/theme.ts";
+import { PROTOCOL_LIMITS, type Options, type Sharing } from "./src/protocol.ts";
 import { Renderer } from "./src/renderer.ts";
-import { promptIntent } from "./src/prompt.ts";
-import { bindInput } from "./src/input.ts";
-import type { Frame, Options, Request, Sharing } from "./src/protocol.ts";
-import styles from "./editor.module.css";
+import type { EditorStatus } from "./src/status.ts";
+import { Statusline } from "./src/statusline.tsx";
+import { watchTheme } from "./src/theme.ts";
 
 function NeovimIcon() {
   return (
@@ -60,18 +61,29 @@ export default defineFacet((_host, self) => {
   });
   self.contribute(Translations, messages.translations);
 });
+
 type Props = ThingViewProps<typeof Editor>;
+type FontPrefs = {
+  family: string;
+  size: number;
+  height: number;
+  nativeBar: boolean;
+  adaptive: boolean;
+};
+
 function Page(props: Props) {
   return <Workbench key={props.thing} {...props} />;
 }
-const defaults = { cwd: "~", binary: "nvim", clean: false };
-const initialFont = {
+
+const defaults: Options = { cwd: "~", binary: "nvim", clean: false };
+const initialFont: FontPrefs = {
   family: "",
   size: 14,
   height: 21,
   nativeBar: true,
   adaptive: true,
 };
+
 function load<T>(key: string, initial: T): T {
   try {
     return { ...initial, ...JSON.parse(localStorage.getItem(key) ?? "{}") };
@@ -79,9 +91,11 @@ function load<T>(key: string, initial: T): T {
     return initial;
   }
 }
+
 // Page memory only, never local/session storage. A reload or another window
 // cannot resume sharing. The server holds the mode, not the browser.
 const parked = new Map<string, string>();
+
 function SessionName({ workspace }: Pick<Props, "workspace">) {
   const place = useWorkspace(workspace, ["info"] as const);
   const { t } = useMessages(messages);
@@ -93,6 +107,7 @@ function SessionName({ workspace }: Pick<Props, "workspace">) {
     </small>
   );
 }
+
 function ConfigSync({
   held,
   machine,
@@ -106,7 +121,6 @@ function ConfigSync({
   trigger?: Ref<() => void>;
 }) {
   const { t } = useMessages(messages);
-
   const { overlap } = useAction(held);
   const remote = held.can.remote;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -114,6 +128,7 @@ function ConfigSync({
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
   const request = useRef(0);
+
   async function review() {
     if (!remote || dialog.current?.open) return;
     const id = ++request.current;
@@ -129,6 +144,7 @@ function ConfigSync({
       if (request.current === id) setNotice(String(err));
     }
   }
+
   async function confirm() {
     if (!remote || !preview || sending) return;
     const { token } = preview;
@@ -145,6 +161,7 @@ function ConfigSync({
       setSending(false);
     }
   }
+
   useImperativeHandle(trigger, () => review);
   if (!remote) return null;
   return (
@@ -208,6 +225,143 @@ function ConfigSync({
   );
 }
 
+function StartupPreferences({
+  held,
+  draft,
+  onChange,
+}: Pick<Props, "held"> & {
+  draft: Options;
+  onChange: (next: Options) => void;
+}) {
+  const { t } = useMessages(messages);
+  return (
+    <details className={styles.preferences}>
+      <summary>{t("startup")}</summary>
+      {!draft.machine && (
+        <label>
+          {t("cwd")}
+          <input
+            value={draft.cwd}
+            onChange={(e) => onChange({ ...draft, cwd: e.target.value })}
+          />
+        </label>
+      )}
+      <label>
+        {t("binary")}
+        <input
+          value={draft.binary}
+          onChange={(e) => onChange({ ...draft, binary: e.target.value })}
+        />
+      </label>
+      <label>
+        {t("config")}
+        <select
+          value={draft.clean ? "clean" : draft.synced ? "synced" : "native"}
+          onChange={(e) =>
+            onChange({
+              ...draft,
+              clean: e.target.value === "clean",
+              synced: e.target.value === "synced",
+            })
+          }
+        >
+          <option value="native">{t("native")}</option>
+          {draft.machine && <option value="synced">{t("synced")}</option>}
+          <option value="clean">{t("clean")}</option>
+        </select>
+      </label>
+      {draft.machine && draft.synced && (
+        <ConfigSync
+          key={draft.machine}
+          held={held}
+          machine={draft.machine}
+          label={draft.label ?? ""}
+        />
+      )}
+    </details>
+  );
+}
+
+function SettingsPanel({
+  cwd,
+  font,
+  onFontChange,
+  onDetach,
+  onClose,
+  preferences,
+}: {
+  cwd: string;
+  font: FontPrefs;
+  onFontChange: (next: FontPrefs) => void;
+  onDetach: () => void;
+  onClose: () => void;
+  preferences: ReactNode;
+}) {
+  const { t } = useMessages(messages);
+  return (
+    <div
+      role="dialog"
+      aria-label={t("settings")}
+      className={styles.settings}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") onClose();
+      }}
+    >
+      <strong>{t("settings")}</strong>
+      <small title={cwd}>{cwd}</small>
+      {preferences}
+      <label>
+        {t("nativeBar")}
+        <input
+          type="checkbox"
+          checked={font.nativeBar}
+          onChange={(e) =>
+            onFontChange({ ...font, nativeBar: e.target.checked })
+          }
+        />
+      </label>
+      <label>
+        {t("adaptive")}
+        <input
+          type="checkbox"
+          checked={font.adaptive}
+          onChange={(e) =>
+            onFontChange({ ...font, adaptive: e.target.checked })
+          }
+        />
+      </label>
+      <label>
+        {t("family")}
+        <input
+          placeholder="Pi Roam"
+          value={font.family}
+          onChange={(e) => onFontChange({ ...font, family: e.target.value })}
+        />
+      </label>
+      {(["size", "height"] as const).map((k) => (
+        <label key={k}>
+          {t(k)}{" "}
+          <input
+            type="range"
+            min="10"
+            max="40"
+            value={font[k]}
+            onChange={(e) =>
+              onFontChange({ ...font, [k]: Number(e.target.value) })
+            }
+          />
+          <output>{font[k]}</output>
+        </label>
+      ))}
+      <footer>
+        <button onClick={onDetach}>{t("detach")}</button>
+        <button onClick={onClose}>{t("done")}</button>
+      </footer>
+    </div>
+  );
+}
+
 function Workbench({ held, thing, workspace }: Props) {
   const { t } = useMessages(messages);
   const key = `pinvim.editor.${thing}`;
@@ -219,12 +373,12 @@ function Workbench({ held, thing, workspace }: Props) {
   // Keep next-start preferences separate from a running process's resume data.
   const nextKey = `${key}.next`;
   const [draft, setDraft] = useState<Options>(() => load(nextKey, options));
-  function change(next: Options) {
+  function changeDraft(next: Options) {
     setDraft(next);
     localStorage.setItem(nextKey, JSON.stringify(next));
   }
   const syncConfig = useRef<() => void>(null);
-  const [font, setFont] = useState(() =>
+  const [font, setFont] = useState<FontPrefs>(() =>
     load("pinvim.editor.font", initialFont),
   );
   const [overlays, setOverlays] = useState(() => new OverlayState());
@@ -245,6 +399,7 @@ function Workbench({ held, thing, workspace }: Props) {
   const machinePanel = useRef<HTMLDivElement>(null);
   const agentButton = useRef<HTMLButtonElement>(null);
   const accessPanel = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!agent && !machineOpen) return;
     const button = agent ? agentButton : machineButton;
@@ -282,20 +437,22 @@ function Workbench({ held, thing, workspace }: Props) {
       document.removeEventListener("focusin", dismiss, true);
     };
   }, [agent, machineOpen]);
+
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState("");
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
     () => (sessionStorage.getItem(key) ? { ...options, resume: true } : null),
   );
   const [autoOpen, setAutoOpen] = useState(!target);
-  const host = useRef<HTMLDivElement>(null),
-    canvas = useRef<HTMLCanvasElement>(null),
-    area = useRef<HTMLTextAreaElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
   const refresh = useRef<() => void>(() => {});
-  const current = useRef({ use, remote, overlap, font });
-  current.current = { use, remote, overlap, font };
+  const current = useRef({ use, remote, overlap, font, draft });
+  current.current = { use, remote, overlap, font, draft };
   const canRemote = !!remote;
   const granted = !!(target?.machine ? remote : use);
+
   useEffect(() => {
     if (!autoOpen || !granted || target) return;
     let active = true;
@@ -309,7 +466,10 @@ function Workbench({ held, thing, workspace }: Props) {
       if (result?.kind === "failed") throw new Error(result.error);
       const session = result?.value;
       const machine = session?.machine || undefined;
-      const saved = draft.machine === machine ? draft : defaults;
+      const saved =
+        current.current.draft.machine === machine
+          ? current.current.draft
+          : defaults;
       const launch = session?.machine
         ? { ...saved, machine, label: session.label, cwd: session.folder }
         : saved;
@@ -326,11 +486,13 @@ function Workbench({ held, thing, workspace }: Props) {
     return () => {
       active = false;
     };
-  }, [autoOpen, granted, target, canRemote, workspace, draft]);
+  }, [autoOpen, granted, target, canRemote, workspace]);
+
   useEffect(() => {
     localStorage.setItem("pinvim.editor.font", JSON.stringify(font));
     refresh.current();
   }, [font]);
+
   function focusEditor() {
     const input =
       canvas.current?.tabIndex === 0 ? canvas.current : area.current;
@@ -346,9 +508,10 @@ function Workbench({ held, thing, workspace }: Props) {
     setSharing("off");
     setCanShare(false);
     setConflict(false);
-    const el = host.current!,
-      grid = canvas.current!,
-      text = area.current!;
+    const el = host.current!;
+    const grid = canvas.current!;
+    const text = area.current!;
+
     function takeFocus() {
       const body = el.closest("[data-pane-body]");
       if (!body || !el.clientWidth || !el.clientHeight) return;
@@ -362,171 +525,75 @@ function Workbench({ held, thing, workspace }: Props) {
         focusEditor();
     }
     document.addEventListener("focus", takeFocus, true);
+
     const binding = `${workspace}:${thing}`;
-    let restore = target.resume ? parked.get(binding) : undefined;
+    const restoreToken = target.resume ? parked.get(binding) : undefined;
     parked.delete(binding);
-    let confirmed: Sharing = "off";
-    let resume = target.resume,
-      disposed = false,
-      ready = false,
-      retries = 0,
-      ws: WebSocket | undefined,
-      timer: number | undefined;
-    function finish(reason: string) {
-      if (disposed) return;
-      disposed = true;
-      sessionStorage.removeItem(key);
-      setStatus(reason);
-      setPanel(null);
-      start(null);
-    }
+
     let overlay = new OverlayState();
     let noticeTimer: number | undefined;
-    const send = (msg: Request) => {
-      if (
-        msg.type === "keys" &&
-        msg.keys === "<CR>" &&
-        ready &&
-        ws?.readyState === WebSocket.OPEN
-      ) {
-        const line = overlay.getSnapshot().commands.at(-1);
-        if (
-          line?.prefix === ":" &&
-          line.text.length <= 65536 &&
-          promptIntent(line.text)
-        ) {
-          ws.send(JSON.stringify({ type: "promptEnter", line: line.text }));
-          return;
-        }
-      }
-      if (ready && ws?.readyState === WebSocket.OPEN)
-        ws.send(JSON.stringify(msg));
-    };
-    const checkDisk = (event: Event) => {
-      if (
-        event instanceof FocusEvent &&
-        (event.relatedTarget === grid || event.relatedTarget === text)
-      )
-        return;
-      if (document.activeElement === text || document.activeElement === grid)
-        send({ type: "focus" });
-    };
-    grid.addEventListener("focus", checkDisk);
-    text.addEventListener("focus", checkDisk);
-    window.addEventListener("focus", checkDisk);
-    share.current = (mode) => {
-      if (ready && ws?.readyState === WebSocket.OPEN)
-        ws.send(JSON.stringify({ type: "sharing", mode }));
-    };
+    let nativeBar: boolean | undefined;
+    let lines = 0;
+    let columns = 0;
+    let palette: Parameters<Renderer["setPalette"]>[0];
+
     const renderer = new Renderer(grid, (x, y) => {
       text.style.left = `var(--nvim-ime-x, ${x}px)`;
       text.style.top = `var(--nvim-ime-y, ${y}px)`;
     });
-    let nativeBar: boolean | undefined;
-    let lines = 0,
-      columns = 0;
-    let palette: Parameters<Renderer["setPalette"]>[0];
-    const stopTheme = watchTheme(el, (value) => {
-      palette = value;
-      if (current.current.font.adaptive) renderer.setPalette(value);
-    });
-    function resize() {
-      if (!el.clientWidth || !el.clientHeight) return;
-      takeFocus();
-      const cols = Math.max(
-        12,
-        Math.min(600, Math.floor(el.clientWidth / renderer.cellWidth)),
-      );
-      const rows = Math.max(
-        3,
-        Math.min(300, Math.floor(el.clientHeight / renderer.cellHeight)),
-      );
-      if (!ready || (columns === cols && lines === rows)) return;
-      columns = cols;
-      lines = rows;
-      send({ type: "resize", cols, rows });
-    }
-    function syncBar() {
-      if (!ready || nativeBar === current.current.font.nativeBar) return;
-      nativeBar = current.current.font.nativeBar;
-      setMetadata(undefined);
-      send({ type: "statusline", enabled: nativeBar });
-    }
-    refresh.current = () => {
-      syncBar();
-      const f = current.current.font;
-      const family = f.family.trim() || getComputedStyle(el).fontFamily;
-      renderer.configure(family, f.size, Math.max(f.size, f.height));
-      renderer.setPalette(f.adaptive ? palette : undefined);
-      text.style.fontSize = f.size + "px";
-      el.style.setProperty("--nvim-family", family);
 
-      setCell({
-        cellWidth: renderer.cellWidth,
-        cellHeight: renderer.cellHeight,
-      });
-      resize();
-    };
-    refresh.current();
-    const loaded = () => refresh.current();
-    document.fonts.addEventListener("loadingdone", loaded);
-    const observer = new ResizeObserver(resize);
-    observer.observe(el);
-    const unbind = bindInput(
-      el,
-      text,
-      grid,
-      () => [renderer.cellWidth, renderer.cellHeight],
-      send,
-    );
-    async function connect() {
-      setStatus(retries ? t("retry") : t("connecting"));
-      const { machine, cwd, binary, clean, synced } = target!;
-      const result = await current.current.overlap((ctx) =>
-        machine
-          ? current.current.remote!.connectMachine(
-              { machine, cwd, binary, clean, synced: !!synced, resume },
-              ctx,
-            )
-          : current.current.use!.connect({ cwd, binary, clean, resume }, ctx),
-      );
-      if (disposed) return;
-      if (result.kind === "failed") {
-        finish(result.error);
-        return;
-      }
-      const url = new URL(result.value.url, location.href);
-      url.protocol = url.protocol.replace("http", "ws");
-      overlay = new OverlayState();
-      setOverlays(overlay);
-      ws = new WebSocket(url);
-      ws.onmessage = (e) => {
-        if (disposed) return;
-        const msg: Frame = JSON.parse(e.data);
-        if (msg.type === "promptResult") {
-          setNotice(t(msg.result));
-          window.clearTimeout(noticeTimer);
-          noticeTimer = window.setTimeout(
-            () => setNotice(""),
-            msg.result === "promptSent" ? 2000 : 4500,
+    const client = new EditorClient(
+      { resume: target.resume, restoreToken },
+      {
+        connectUrl: async (resume) => {
+          const { machine, cwd, binary, clean, synced } = target;
+          const result = await current.current.overlap((ctx) =>
+            machine
+              ? current.current.remote!.connectMachine(
+                  { machine, cwd, binary, clean, synced: !!synced, resume },
+                  ctx,
+                )
+              : current.current.use!.connect(
+                  { cwd, binary, clean, resume },
+                  ctx,
+                ),
           );
-        }
-        if (msg.type === "eligibility") {
-          setCanShare(msg.canShare);
-          if (!msg.canShare) {
-            confirmed = "off";
-            setSharing("off");
-          }
-        }
-        if (msg.type === "sharing") {
-          confirmed = msg.mode;
-          setSharing(msg.mode);
-          setConflict(!!msg.conflict);
-          if (!msg.conflict && accessPanel.current) closePanel();
-        }
-        if (msg.type === "redraw") {
-          renderer.redraw(msg.events);
-          overlay.redraw(msg.events);
+          if (result.kind === "failed")
+            return { ok: false, error: result.error };
+          const url = new URL(result.value.url, location.href);
+          url.protocol = url.protocol.replace("http", "ws");
+          overlay = new OverlayState();
+          setOverlays(overlay);
+          return { ok: true, url: url.toString() };
+        },
+        getCommandLine: () => overlay.getSnapshot().commands.at(-1),
+        onAttempt: (retrying) =>
+          setStatus(t(retrying ? "retry" : "connecting")),
+        onReady: (readyOptions, shareable) => {
+          lines = columns = 0;
+          nativeBar = undefined;
+          syncBar();
+          setStatus("");
+          setOptions(readyOptions);
+          setCanShare(shareable);
+          localStorage.setItem(key, JSON.stringify(readyOptions));
+          sessionStorage.setItem(key, "open");
+          resize();
+          // A dedicated editor may restore focus on reload. In split view,
+          // never take it from the chat composer or a neighbouring pane.
+          if (
+            document.activeElement === document.body ||
+            (!el.closest("[data-pane-body]") &&
+              !document.activeElement?.matches(
+                "input, textarea, button, [contenteditable=true]",
+              ))
+          )
+            focusEditor();
+          else takeFocus();
+        },
+        onRedraw: (events) => {
+          renderer.redraw(events);
+          overlay.redraw(events);
           // Follow Neovim, not guessed mappings. Never reclaim focus from a
           // settings panel, the chat composer or another editor during redraw.
           const commands =
@@ -542,11 +609,37 @@ function Workbench({ held, thing, workspace }: Props) {
             )
               focusEditor();
           }
-        }
-        if (msg.type === "statusline" && nativeBar) setMetadata(msg.value);
-        if (msg.type === "end") {
-          finish(msg.reason);
-          if (ready && msg.cleanExit) {
+        },
+        onStatusline: (value) => {
+          if (nativeBar) setMetadata(value);
+        },
+        onEligibility: (shareable) => {
+          setCanShare(shareable);
+          if (!shareable) setSharing("off");
+        },
+        onSharing: (mode, hasConflict) => {
+          setSharing(mode);
+          setConflict(hasConflict);
+          if (!hasConflict && accessPanel.current) closePanel();
+        },
+        onPromptResult: (result) => {
+          setNotice(t(result));
+          window.clearTimeout(noticeTimer);
+          noticeTimer = window.setTimeout(
+            () => setNotice(""),
+            result === "promptSent" ? 2000 : 4500,
+          );
+        },
+        onDisconnected: () => {
+          setCanShare(false);
+          setSharing("off");
+        },
+        onEnd: (reason, cleanExit, wasReady) => {
+          sessionStorage.removeItem(key);
+          setStatus(reason);
+          setPanel(null);
+          start(null);
+          if (wasReady && cleanExit) {
             // Thing views have no close callback. Use only this thing's tab,
             // never the currently focused pane (which may be another editor).
             const id = CSS.escape(`thing:${thing}`);
@@ -557,76 +650,96 @@ function Workbench({ held, thing, workspace }: Props) {
             else if (!el.closest("[data-pane-body]"))
               links.replace({ kind: "workspace", workspace });
           }
-          return;
-        }
-        if (msg.type === "ready") {
-          lines = columns = 0;
-          ready = true;
-          nativeBar = undefined;
-          syncBar();
-          resume = true;
-          retries = 0;
-          setStatus("");
-          setOptions(msg.options);
-          setCanShare(msg.canShare);
-          if (restore && msg.canShare)
-            ws?.send(JSON.stringify({ type: "restore", token: restore }));
-          restore = undefined;
-          localStorage.setItem(key, JSON.stringify(msg.options));
-          sessionStorage.setItem(key, "open");
-          resize();
-          // A dedicated editor may restore focus on reload. In split view,
-          // never take it from the chat composer or a neighbouring pane.
-          if (
-            document.activeElement === document.body ||
-            (!el.closest("[data-pane-body]") &&
-              !document.activeElement?.matches(
-                "input, textarea, button, [contenteditable=true]",
-              ))
-          )
-            focusEditor();
-          else takeFocus();
-        }
-      };
-      ws.onclose = (e) => {
-        if (disposed) return;
-        ready = false;
-        confirmed = "off";
-        restore = undefined;
-        setCanShare(false);
-        setSharing("off");
-        if ((e.code < 4000 || e.code === 4010) && retries++ < 3) {
-          setStatus(t("retry"));
-          timer = window.setTimeout(open, 500 * 2 ** retries);
-          return;
-        }
-        finish(e.reason || "Connection closed");
-      };
+        },
+      },
+    );
+
+    const checkDisk = (event: Event) => {
+      if (
+        event instanceof FocusEvent &&
+        (event.relatedTarget === grid || event.relatedTarget === text)
+      )
+        return;
+      if (document.activeElement === text || document.activeElement === grid)
+        client.send({ type: "focus" });
+    };
+    grid.addEventListener("focus", checkDisk);
+    text.addEventListener("focus", checkDisk);
+    window.addEventListener("focus", checkDisk);
+
+    share.current = (mode) => client.setSharing(mode);
+
+    const stopTheme = watchTheme(el, (value) => {
+      palette = value;
+      if (current.current.font.adaptive) renderer.setPalette(value);
+    });
+
+    function resize() {
+      if (!el.clientWidth || !el.clientHeight) return;
+      takeFocus();
+      const cols = Math.max(
+        PROTOCOL_LIMITS.minCols,
+        Math.min(
+          PROTOCOL_LIMITS.maxCols,
+          Math.floor(el.clientWidth / renderer.cellWidth),
+        ),
+      );
+      const rows = Math.max(
+        PROTOCOL_LIMITS.minRows,
+        Math.min(
+          PROTOCOL_LIMITS.maxRows,
+          Math.floor(el.clientHeight / renderer.cellHeight),
+        ),
+      );
+      if (!client.isReady || (columns === cols && lines === rows)) return;
+      columns = cols;
+      lines = rows;
+      client.send({ type: "resize", cols, rows });
     }
-    function open() {
-      void connect().catch((err) => finish(String(err)));
+
+    function syncBar() {
+      if (!client.isReady || nativeBar === current.current.font.nativeBar)
+        return;
+      nativeBar = current.current.font.nativeBar;
+      setMetadata(undefined);
+      client.send({ type: "statusline", enabled: nativeBar });
     }
-    open();
+
+    refresh.current = () => {
+      syncBar();
+      const f = current.current.font;
+      const family = f.family.trim() || getComputedStyle(el).fontFamily;
+      renderer.configure(family, f.size, Math.max(f.size, f.height));
+      renderer.setPalette(f.adaptive ? palette : undefined);
+      text.style.fontSize = f.size + "px";
+      el.style.setProperty("--nvim-family", family);
+      setCell({
+        cellWidth: renderer.cellWidth,
+        cellHeight: renderer.cellHeight,
+      });
+      resize();
+    };
+    refresh.current();
+
+    const loaded = () => refresh.current();
+    document.fonts.addEventListener("loadingdone", loaded);
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    const unbind = bindInput(
+      el,
+      text,
+      grid,
+      () => [renderer.cellWidth, renderer.cellHeight],
+      (msg) => client.send(msg),
+    );
+    client.start();
+
     return () => {
-      disposed = true;
       window.clearTimeout(noticeTimer);
       setNotice("");
       share.current = () => {};
-      window.clearTimeout(timer);
-      if (
-        ready &&
-        confirmed !== "off" &&
-        ws?.readyState === WebSocket.OPEN &&
-        sessionStorage.getItem(key)
-      ) {
-        const token = Array.from(
-          crypto.getRandomValues(new Uint8Array(32)),
-          (n) => n.toString(16).padStart(2, "0"),
-        ).join("");
-        parked.set(binding, token);
-        ws.send(JSON.stringify({ type: "park", token }));
-      }
-      ws?.close();
+      const token = client.dispose(!!sessionStorage.getItem(key));
+      if (token) parked.set(binding, token);
       grid.removeEventListener("focus", checkDisk);
       text.removeEventListener("focus", checkDisk);
       window.removeEventListener("focus", checkDisk);
@@ -639,53 +752,12 @@ function Workbench({ held, thing, workspace }: Props) {
       refresh.current = () => {};
     };
   }, [key, target, granted, workspace]);
+
   if (!granted) return <p>{t("denied")}</p>;
   if (autoOpen) return <p>{t("checking")}</p>;
+
   const preferences = (
-    <details className={styles.preferences}>
-      <summary>{t("startup")}</summary>
-      {!draft.machine && (
-        <label>
-          {t("cwd")}
-          <input
-            value={draft.cwd}
-            onChange={(e) => change({ ...draft, cwd: e.target.value })}
-          />
-        </label>
-      )}
-      <label>
-        {t("binary")}
-        <input
-          value={draft.binary}
-          onChange={(e) => change({ ...draft, binary: e.target.value })}
-        />
-      </label>
-      <label>
-        {t("config")}
-        <select
-          value={draft.clean ? "clean" : draft.synced ? "synced" : "native"}
-          onChange={(e) =>
-            change({
-              ...draft,
-              clean: e.target.value === "clean",
-              synced: e.target.value === "synced",
-            })
-          }
-        >
-          <option value="native">{t("native")}</option>
-          {draft.machine && <option value="synced">{t("synced")}</option>}
-          <option value="clean">{t("clean")}</option>
-        </select>
-      </label>
-      {draft.machine && draft.synced && (
-        <ConfigSync
-          key={draft.machine}
-          held={held}
-          machine={draft.machine}
-          label={draft.label ?? ""}
-        />
-      )}
-    </details>
+    <StartupPreferences held={held} draft={draft} onChange={changeDraft} />
   );
   const machineName = options.label || options.machine;
   const machineControl = options.machine && (
@@ -714,6 +786,7 @@ function Workbench({ held, thing, workspace }: Props) {
       <bdi>{machineName}</bdi>
     </button>
   );
+
   return (
     <section
       data-nvim-editor=""
@@ -870,75 +943,19 @@ function Workbench({ held, thing, workspace }: Props) {
             <SettingsIcon />
           </button>
           {settings && (
-            <div
-              role="dialog"
-              aria-label={t("settings")}
-              className={styles.settings}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Escape") closePanel();
+            <SettingsPanel
+              cwd={options.cwd}
+              font={font}
+              onFontChange={setFont}
+              onDetach={() => {
+                sessionStorage.removeItem(key);
+                setStatus(t("detached"));
+                setPanel(null);
+                start(null);
               }}
-            >
-              <strong>{t("settings")}</strong>
-              <small title={options.cwd}>{options.cwd}</small>
-              {preferences}
-              <label>
-                {t("nativeBar")}
-                <input
-                  type="checkbox"
-                  checked={font.nativeBar}
-                  onChange={(e) =>
-                    setFont({ ...font, nativeBar: e.target.checked })
-                  }
-                />
-              </label>
-              <label>
-                {t("adaptive")}
-                <input
-                  type="checkbox"
-                  checked={font.adaptive}
-                  onChange={(e) =>
-                    setFont({ ...font, adaptive: e.target.checked })
-                  }
-                />
-              </label>
-              <label>
-                {t("family")}
-                <input
-                  placeholder="Pi Roam"
-                  value={font.family}
-                  onChange={(e) => setFont({ ...font, family: e.target.value })}
-                />
-              </label>
-              {(["size", "height"] as const).map((k) => (
-                <label key={k}>
-                  {t(k)}{" "}
-                  <input
-                    type="range"
-                    min="10"
-                    max="40"
-                    value={font[k]}
-                    onChange={(e) =>
-                      setFont({ ...font, [k]: Number(e.target.value) })
-                    }
-                  />
-                  <output>{font[k]}</output>
-                </label>
-              ))}
-              <footer>
-                <button
-                  onClick={() => {
-                    sessionStorage.removeItem(key);
-                    setStatus(t("detached"));
-                    setPanel(null);
-                    start(null);
-                  }}
-                >
-                  {t("detach")}
-                </button>
-                <button onClick={closePanel}>{t("done")}</button>
-              </footer>
-            </div>
+              onClose={closePanel}
+              preferences={preferences}
+            />
           )}
         </>
       )}

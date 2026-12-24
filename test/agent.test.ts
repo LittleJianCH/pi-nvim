@@ -55,7 +55,7 @@ async function session(t: TestContext, mode: "real" | "echo" | "selection") {
     assert.ok(code.includes(anchor), "Update the staged grant fixture");
     writeFileSync(
       path,
-      code.replace(
+      `import { Engine } from "./src/engine.ts";\n${code.replace(
         anchor,
         `${anchor}
       if (caller.kind === "agent") grants.set(thing, {
@@ -77,7 +77,7 @@ async function session(t: TestContext, mode: "real" | "echo" | "selection") {
         }`
         }
       });`,
-      ),
+      )}`,
     );
   }
   const server = await testServer(

@@ -38,10 +38,17 @@ export function Overlays({
       }
       // The hidden input belongs to the screen, not the canvas. Override its
       // IME anchor while the external command line owns the insertion point.
-      if(caret){
-        const rect=caret.getBoundingClientRect(),parent=root.getBoundingClientRect();
-        root.parentElement?.style.setProperty('--nvim-ime-x',`${rect.left-parent.left}px`);
-        root.parentElement?.style.setProperty('--nvim-ime-y',`${rect.top-parent.top}px`);
+      if (caret) {
+        const rect = caret.getBoundingClientRect(),
+          parent = root.getBoundingClientRect();
+        root.parentElement?.style.setProperty(
+          "--nvim-ime-x",
+          `${rect.left - parent.left}px`,
+        );
+        root.parentElement?.style.setProperty(
+          "--nvim-ime-y",
+          `${rect.top - parent.top}px`,
+        );
       }
       if (popup) {
         const width = root.clientWidth;
@@ -61,13 +68,13 @@ export function Overlays({
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     if (panel.current) observer.observe(panel.current);
-    const screen=root.parentElement;
+    const screen = root.parentElement;
     return () => {
       observer.disconnect();
-      screen?.style.removeProperty('--nvim-ime-x');
-      screen?.style.removeProperty('--nvim-ime-y');
+      screen?.style.removeProperty("--nvim-ime-x");
+      screen?.style.removeProperty("--nvim-ime-y");
     };
-  }, [snapshot,cellWidth,cellHeight]);
+  }, [snapshot, cellWidth, cellHeight]);
   if (!line && !block.length && !popup) return null;
 
   function command() {

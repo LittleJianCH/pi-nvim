@@ -38,12 +38,7 @@ local function publish()
   end
   local mode = api.nvim_get_mode().mode
   local line = vim.fn.line('.')
-  local visual = mode == 'v'
-    or mode == 'V'
-    or mode == '\022'
-    or mode == 's'
-    or mode == 'S'
-    or mode == '\019'
+  local visual = require('pinvim.embedded').selection.visual_kind(mode) ~= nil
   local path = api.nvim_buf_get_name(buf)
   local state = {
     name = vim.fn.fnamemodify(path, ':t'),

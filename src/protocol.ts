@@ -38,6 +38,23 @@ export type Frame =
   | { type: "sharing"; mode: Sharing; conflict?: boolean }
   | { type: "redraw"; events: unknown[] }
   | { type: "end"; reason: string; cleanExit: boolean };
+export const PROTOCOL_LIMITS = {
+  maxFrameChars: 1048576,
+  maxKeysChars: 65536,
+  maxPromptLineChars: 65536,
+  minCols: 12,
+  maxCols: 600,
+  minRows: 3,
+  maxRows: 300,
+} as const;
+
+export type ClientMessage =
+  | Request
+  | { type: "promptEnter"; line: string }
+  | { type: "sharing"; mode: Sharing }
+  | { type: "park"; token: string }
+  | { type: "restore"; token: string };
+
 function within(value: unknown, max: number, min = 0): value is number {
   return (
     typeof value === "number" &&
@@ -47,16 +64,8 @@ function within(value: unknown, max: number, min = 0): value is number {
   );
 }
 // A client never selects RPC methods or raw argument arrays.
-export function parse(
-  input: string,
-):
-  | Request
-  | { type: "promptEnter"; line: string }
-  | { type: "sharing"; mode: Sharing }
-  | { type: "park"; token: string }
-  | { type: "restore"; token: string }
-  | null {
-  if (input.length > 1048576) return null;
+export function parse(input: string): ClientMessage | null {
+  if (input.length > PROTOCOL_LIMITS.maxFrameChars) return null;
   let m;
   try {
     m = JSON.parse(input);
@@ -80,24 +89,33 @@ export function parse(
         return { type: "statusline", enabled: m.enabled };
       break;
     case "promptEnter":
-      if (typeof m.line === "string" && m.line.length <= 65536)
+      if (
+        typeof m.line === "string" &&
+        m.line.length <= PROTOCOL_LIMITS.maxPromptLineChars
+      )
         return { type: "promptEnter", line: m.line };
       break;
     case "keys":
-      if (typeof m.keys === "string" && m.keys.length <= 65536)
+      if (
+        typeof m.keys === "string" &&
+        m.keys.length <= PROTOCOL_LIMITS.maxKeysChars
+      )
         return { type: "keys", keys: m.keys };
       break;
     case "paste":
       if (typeof m.text === "string") return { type: "paste", text: m.text };
       break;
     case "resize":
-      if (within(m.cols, 600, 12) && within(m.rows, 300, 3))
+      if (
+        within(m.cols, PROTOCOL_LIMITS.maxCols, PROTOCOL_LIMITS.minCols) &&
+        within(m.rows, PROTOCOL_LIMITS.maxRows, PROTOCOL_LIMITS.minRows)
+      )
         return { type: "resize", cols: m.cols, rows: m.rows };
       break;
     case "mouse":
       if (
-        within(m.row, 299) &&
-        within(m.col, 599) &&
+        within(m.row, PROTOCOL_LIMITS.maxRows - 1) &&
+        within(m.col, PROTOCOL_LIMITS.maxCols - 1) &&
         typeof m.modifier === "string" &&
         /^(?:[SCAMD]-?){0,4}$/.test(m.modifier) &&
         (m.button === "wheel"

@@ -26,14 +26,14 @@ import {
   SessionSettings,
   type OpenHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { MachineLink } from "../machine.ts";
+import {
+  MachineLink,
+  type MachineCommand,
+  type MachineEvent,
+} from "../machine.ts";
 import { nvim } from "../plugin.ts";
 
 type Link = Reference<typeof MachineLink>;
-type Command =
-  | { type: "start"; argv: string[]; env?: Record<string, string> }
-  | { type: "write"; data: string }
-  | { type: "idle" | "eof" | "close" };
 
 export function machineWorker(host: FacetHost<PiRoamPrincipal>) {
   contribute(host, nvim.id("machine-worker"), (part) => {
@@ -155,7 +155,7 @@ async function connect(
               { id: "" },
               connection.context,
             );
-            const command = JSON.parse(data) as Command;
+            const command = JSON.parse(data) as MachineCommand;
             if (command.type !== "start" || !id) continue;
             activity(1);
             void run(
@@ -186,7 +186,7 @@ async function connect(
 async function run(
   link: Link,
   id: string,
-  command: Extract<Command, { type: "start" }>,
+  command: Extract<MachineCommand, { type: "start" }>,
   open: OpenHarness,
   location: Location,
   starter: () => MachineProcessStarter,
@@ -198,7 +198,7 @@ async function run(
   let pending = 0;
   const ready = Promise.withResolvers<void>();
   let output = ready.promise;
-  const send = (message: object) =>
+  const send = (message: MachineEvent) =>
     link.push({ id, data: JSON.stringify(message) }, ctx);
   // Preserve stdout boundaries only as byte order; split large daemon reads below the Chord packet limit.
   const emit = (type: "stdout" | "stderr", bytes: Uint8Array) => {
@@ -239,18 +239,22 @@ async function run(
     );
     const process = child;
     // A short-lived process can emit its entire output before start() resolves.
+    let finished = false;
+    const exited = process.exited.finally(() => {
+      finished = true;
+    });
     const started = send({ type: "started" }).then(() => ready.resolve());
     const input = async () => {
-      while (!ctx.abortSignal?.aborted) {
+      while (!finished && !ctx.abortSignal?.aborted) {
         const { data } = await link.pull({ id }, ctx);
-        const message = JSON.parse(data) as Command;
+        const message = JSON.parse(data) as MachineCommand;
         if (message.type === "close") return;
         if (message.type === "eof") process.closeStdin();
         if (message.type === "write")
           process.write(Buffer.from(message.data, "base64"));
       }
     };
-    const code = await Promise.race([process.exited, started.then(input)]);
+    const code = await Promise.race([exited, started.then(input)]);
     await started;
     if (typeof code === "number") {
       await output;

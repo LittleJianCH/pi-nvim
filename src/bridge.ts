@@ -1,6 +1,14 @@
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep, posix } from "node:path";
 
+export const BRIDGE_LIMITS = {
+  maxIndex: 2147483647,
+  maxPathChars: 4096,
+  maxOpenFileBytes: 8 * 1024 * 1024,
+  maxQuickfixItems: 100,
+  maxQuickfixTextBytes: 1024,
+} as const;
+
 /** One-based inclusive line numbers and one-based byte columns. */
 export type BridgeRequest =
   | { tool: "context" | "selection" | "buffers" | "diagnostics" | "diff" }
@@ -41,7 +49,11 @@ export async function prepareBridge(
   });
   checkInside(root, path);
   const info = await stat(path);
-  if (/[\x00-\x1f]/.test(path) || !info.isFile() || info.size > 8 * 1024 * 1024)
+  if (
+    /[\x00-\x1f]/.test(path) ||
+    !info.isFile() ||
+    info.size > BRIDGE_LIMITS.maxOpenFileBytes
+  )
     throw new Error("Expected a regular file up to 8 MiB");
   return { ...request, path };
 }

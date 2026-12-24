@@ -10,10 +10,11 @@
     "pretest": "npm run build:lua",
     "pretest:e2e": "npm run build:lua",
     "pretest:session": "npm run build:lua",
-    "check": "tsc --noEmit && prettier --check \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\" && stylua --check src/lua && pi-roam plugin check .",
+    "pretest:machine": "npm run build:lua",
+    "check": "tsc --noEmit && prettier --check \"*.{tsx,ts,css}\" \"{src,test}/**/*.{ts,tsx,css}\" && stylua --check src/lua && pi-roam plugin check .",
     "test": "node --test test/*.test.ts",
     "test:e2e": "node --test test/roam.e2e.ts",
-    "format": "prettier --write \"*.{tsx,ts,css}\" \"{src,test}/**/*.ts\" && stylua src/lua",
+    "format": "prettier --write \"*.{tsx,ts,css}\" \"{src,test}/**/*.{ts,tsx,css}\" && stylua src/lua",
     "test:machine": "TEST_MACHINE=1 node --test test/roam.e2e.ts",
     "test:session": "TEST_SESSION=1 node --test test/roam.e2e.ts"
   },

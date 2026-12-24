@@ -98,6 +98,8 @@ export class Engine {
       this.started = true;
     } catch (error) {
       this.redraw = undefined;
+      this.onStatus = undefined;
+      this.onPrompt = undefined;
       throw error;
     }
   }
@@ -148,6 +150,10 @@ export class Engine {
       case "resize":
         this.send([2, "nvim_ui_try_resize", [msg.cols, msg.rows]]);
         break;
+      default: {
+        const exhaustive: never = msg;
+        throw new Error(`Unexpected input: ${String(exhaustive)}`);
+      }
     }
   }
 
@@ -255,6 +261,9 @@ export class Engine {
     if (this.stopped) return;
     this.stopped = new Error(reason);
     this.redraw = undefined;
+    this.onStatus = undefined;
+    this.onPrompt = undefined;
+    this.statusEnabled = false;
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
       pending.reject(this.stopped);

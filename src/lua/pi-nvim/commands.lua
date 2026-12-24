@@ -10,7 +10,7 @@ local function register()
     if opts.range > 0 then
       local mode = fn.visualmode()
       local ok, region =
-        pcall(require('pinvim.embedded').selection, 0, mode, 'selection', {}, true)
+        pcall(require('pinvim.embedded').selection.read, 0, mode, { marks = true })
       if not ok or region.start ~= opts.line1 or region['end'] ~= opts.line2 then
         vim.notify(
           'Pi: invalid or oversized selection (500 lines, 64 KiB max)',

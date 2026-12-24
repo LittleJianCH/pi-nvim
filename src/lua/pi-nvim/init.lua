@@ -4,6 +4,7 @@ local modules = {}
 for name, source in pairs(sources) do
   modules[name] = assert(loadstring(source, '@pi-nvim/' .. name .. '.lua'))
 end
+modules.selection = modules.selection()
 package.loaded['pinvim.embedded'] = modules
 modules.commands()
 

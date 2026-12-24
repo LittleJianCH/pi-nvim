@@ -22,7 +22,7 @@ import {
   defineTool,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Editor } from "./contract.ts";
-import type { BridgeRequest } from "./src/bridge.ts";
+import { BRIDGE_LIMITS, type BridgeRequest } from "./src/bridge.ts";
 
 // Never use getThingWith here: it falls back to opening a thing at its own
 // place. Start from this worker's session even for an explicit editor ID.
@@ -97,7 +97,7 @@ function run(
 }
 
 const editor = opt(ThingId);
-const position = int({ min: 1, max: 2147483647 });
+const position = int({ min: 1, max: BRIDGE_LIMITS.maxIndex });
 const column = opt(position);
 const end = opt(position);
 
@@ -197,7 +197,7 @@ export function editorTools() {
         "Open an existing file (up to 8 MiB) inside the editor root, optionally at a position.",
       parameters: obj({
         editor,
-        path: str({ min: 1, max: 4096 }),
+        path: str({ min: 1, max: BRIDGE_LIMITS.maxPathChars }),
         line: opt(position),
         column,
       }),
@@ -212,8 +212,12 @@ export function editorTools() {
       parameters: obj({
         editor,
         items: arr(
-          obj({ line: position, column, text: str({ min: 1, max: 1024 }) }),
-          { max: 100 },
+          obj({
+            line: position,
+            column,
+            text: str({ min: 1, max: BRIDGE_LIMITS.maxQuickfixTextBytes }),
+          }),
+          { max: BRIDGE_LIMITS.maxQuickfixItems },
         ),
       }),
       structuredOutputSchema: map(unknown()),

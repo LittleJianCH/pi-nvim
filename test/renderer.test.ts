@@ -176,3 +176,43 @@ test("cursor uses CSS coordinates, mode shapes, explicit colors and busy visibil
   draw(["busy_stop", []], flush);
   assert.deepEqual(rects.at(-1), ["#ffffff", 24, 14, 8, 6]);
 });
+
+test("cached highlight styles invalidate on hl_attr_define and default_colors_set across redraw batches", () => {
+  const { draw, glyphs } = fixture();
+  draw(
+    ["default_colors_set", [0x112233, 0x000000, 0]],
+    ["hl_attr_define", [3, { foreground: 0x445566 }]],
+    ["grid_resize", [1, 2, 1]],
+    [
+      "grid_line",
+      [
+        1,
+        0,
+        0,
+        [
+          ["a", 0],
+          ["b", 3],
+        ],
+      ],
+    ],
+  );
+  assert.equal(glyphs.length, 0);
+  draw(flush);
+  assert.deepEqual(
+    glyphs.map(([, fg]) => fg),
+    ["#112233", "#445566"],
+  );
+  glyphs.length = 0;
+  draw(
+    ["default_colors_set", [0xabcdef, 0x000000, 0]],
+    ["hl_attr_define", [3, { foreground: 0x654321, bold: true }]],
+    flush,
+  );
+  assert.deepEqual(
+    glyphs.map(([, fg, font]) => [fg, font]),
+    [
+      ["#abcdef", "16px Menlo, monospace"],
+      ["#654321", "bold 16px Menlo, monospace"],
+    ],
+  );
+});
