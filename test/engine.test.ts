@@ -116,7 +116,9 @@ test(
     mkdirSync(dir);
     writeFileSync(
       join(dir, "init.lua"),
-      `vim.api.nvim_buf_set_lines(0,0,-1,true,{'fromInitLua'})`,
+      `vim.api.nvim_buf_set_lines(0,0,-1,true,{'fromInitLua'})
+       vim.api.nvim_create_user_command('Pi', function() vim.api.nvim_set_current_line('customPi') end, {})
+       vim.keymap.set('c', ':', 'Pi')`,
     );
     const env = process.env;
     let engine: Engine;
@@ -138,6 +140,10 @@ test(
     await engine.attach(80, 18, ui.redraw);
     await t.waitFor(() =>
       assert.ok(ui.lines.some((l) => l.includes("fromInitLua"))),
+    );
+    engine.input({ type: "keys", keys: "::<CR>" });
+    await t.waitFor(() =>
+      assert.ok(ui.lines.some((l) => l.includes("customPi"))),
     );
   },
 );
@@ -206,5 +212,42 @@ test(
       keys: ":lua vim.api.nvim_set_current_line(saved_agent == require('pinvim.embedded').agent and 'reused' or 'reloaded')<CR>",
     });
     await t.waitFor(() => assert.ok(second.lines.includes("reused")));
+  },
+);
+
+test(
+  ":: sends text and exact unsaved Visual selections, including after reattach",
+  { skip, timeout: 15000 },
+  async (t) => {
+    const engine = new Engine(options, () => {});
+    t.after(() => engine.dispose());
+    const prompts: unknown[][] = [];
+    const ui = screen();
+    const attach = () =>
+      engine.attach(80, 16, ui.redraw, undefined, (args) => prompts.push(args));
+    const keys = (keys: string) => engine.input({ type: "keys", keys });
+    await attach();
+    await t.waitFor(() => assert.ok(ui.events.has("flush")));
+    keys('::hello: 你好 | "literal"<CR>');
+    await t.waitFor(() => assert.equal(prompts.length, 1));
+    assert.equal(prompts[0][0], 'hello: 你好 | "literal"');
+    assert.equal(prompts[0][1], null);
+    keys("iA中文B<Esc>0lvl::解释<CR>");
+    await t.waitFor(() => assert.equal(prompts.length, 2));
+    assert.deepEqual(prompts[1], [
+      "解释",
+      { file: "", start: 1, end: 1, mode: "v", text: "中文" },
+    ]);
+    await engine.detach();
+    await attach();
+    keys(":Pi again<CR>");
+    await t.waitFor(() => assert.equal(prompts.length, 3));
+    assert.equal(prompts[2][0], "again");
+    keys("V::整行<CR>");
+    await t.waitFor(() => assert.equal(prompts.length, 4));
+    assert.deepEqual(prompts[3], [
+      "整行",
+      { file: "", start: 1, end: 1, mode: "V", text: "A中文B" },
+    ]);
   },
 );

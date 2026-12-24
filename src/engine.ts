@@ -21,6 +21,7 @@ export class Engine {
   private readonly onExit: (reason: string) => void;
   private redraw?: Redraw;
   private onStatus?: (state: EditorStatus) => void;
+  private onPrompt?: (args: unknown[]) => void;
   private statusEnabled = false;
   private nextId = 0;
   private started = false;
@@ -52,11 +53,13 @@ export class Engine {
     rows: number,
     redraw: Redraw,
     onStatus?: (state: EditorStatus) => void,
+    onPrompt?: (args: unknown[]) => void,
   ): Promise<void> {
     if (this.redraw) throw new Error("Neovim UI already attached");
     // The initial grid and highlights can arrive before the RPC response.
     this.redraw = redraw;
     this.onStatus = onStatus;
+    this.onPrompt = onPrompt;
     try {
       // --embed waits for UI attach before running init.lua. Capture the
       // machine's actual launch folder before any user configuration can :cd.
@@ -99,6 +102,7 @@ export class Engine {
     if (!this.redraw) return;
     this.input({ type: "statusline", enabled: false });
     this.onStatus = undefined;
+    this.onPrompt = undefined;
     this.redraw = undefined;
     // Await the response as a barrier before installing a new redraw sink.
     await this.uiRequest("nvim_ui_detach", []);
@@ -223,6 +227,12 @@ export class Engine {
         Array.isArray(value)
       ) {
         this.onStatus?.(value[0]);
+      } else if (
+        type === 2 &&
+        id === "pinvim.editor.prompt" &&
+        Array.isArray(value)
+      ) {
+        this.onPrompt?.(value);
       } else if (type === 1) {
         const pending = this.pending.get(id);
         if (!pending) continue;

@@ -24,7 +24,14 @@ export type Options = {
   binary: string;
   clean: boolean;
 };
+export type PromptResult =
+  | "promptSent"
+  | "promptFailed"
+  | "promptOutside"
+  | "promptMismatch"
+  | "promptBusy";
 export type Frame =
+  | { type: "promptResult"; result: PromptResult }
   | { type: "eligibility"; canShare: boolean }
   | { type: "statusline"; value: EditorStatus }
   | { type: "ready"; options: Options; canShare: boolean }
@@ -44,6 +51,7 @@ export function parse(
   input: string,
 ):
   | Request
+  | { type: "promptEnter"; line: string }
   | { type: "sharing"; mode: Sharing }
   | { type: "park"; token: string }
   | { type: "restore"; token: string }
@@ -70,6 +78,10 @@ export function parse(
     case "statusline":
       if (typeof m.enabled === "boolean")
         return { type: "statusline", enabled: m.enabled };
+      break;
+    case "promptEnter":
+      if (typeof m.line === "string" && m.line.length <= 65536)
+        return { type: "promptEnter", line: m.line };
       break;
     case "keys":
       if (typeof m.keys === "string" && m.keys.length <= 65536)

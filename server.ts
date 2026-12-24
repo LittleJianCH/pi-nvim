@@ -12,9 +12,11 @@ import {
   defineFacet,
   forbidden,
   untilAborted,
+  withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import {
   Http,
+  ServerRuntime,
   SessionAccess,
   Gives,
   WorkspaceKindOf,
@@ -24,6 +26,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import {
   AgentKind,
+  SessionControl,
   SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
@@ -35,7 +38,13 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { Editor, messages } from "./contract.ts";
 import { nvim } from "./plugin.ts";
 import { Engine } from "./src/engine.ts";
-import { parse, type Frame, type Options } from "./src/protocol.ts";
+import { promptText } from "./src/prompt.ts";
+import {
+  parse,
+  type PromptResult,
+  type Frame,
+  type Options,
+} from "./src/protocol.ts";
 
 const route = nvim.route("attach");
 function frame(socket: WebSocketHandle, data: Frame) {
@@ -52,6 +61,50 @@ function expand(path: string) {
     : path.startsWith("~/")
       ? join(homedir(), path.slice(2))
       : path;
+}
+
+// Session send permission is independent of editor sharing. Keep watching it
+// until the worker accepts the message, including while it starts up.
+async function sendPrompt(
+  root: Ctx<PiRoamPrincipal>,
+  session: ReturnType<typeof sessionOf>,
+  callerKey: ReturnType<typeof callerKeyOf>,
+  text: string,
+  signal: AbortSignal,
+) {
+  const access = await root.get(SessionAccess, {
+    session,
+    callerKey,
+  });
+  const lost = new AbortController();
+  const guarded = withAbortSignal(AbortSignal.any([signal, lost.signal]), root);
+  try {
+    const rights = await until(access.answer, (v) => v !== undefined, guarded);
+    if (!rights?.ticks.includes("send"))
+      throw forbidden("Session send permission required");
+    const revoke = () => lost.abort();
+    void until(access.answer, (v) => !v?.ticks.includes("send"), guarded).then(
+      revoke,
+      revoke,
+    );
+    const control = await root.get(SessionControl, { session });
+    await control.send(
+      {
+        text,
+        author: {
+          kind: "plugin",
+          plugin: nvim.name,
+          name: "Neovim",
+        },
+        requestId: randomUUID(),
+        whenBusy: "followUp",
+      },
+      guarded,
+    );
+  } finally {
+    lost.abort();
+    access.release();
+  }
 }
 
 // One writer per editor. A newer view takes over; old close events cannot detach it.
@@ -91,6 +144,7 @@ class Session {
     ticket: Ticket,
     grants: Map<string, Grant>,
     canShare: () => boolean,
+    deliver: (text: string, signal: AbortSignal) => Promise<void>,
   ) {
     const { thing, workspace } = ticket;
     let previous =
@@ -109,12 +163,44 @@ class Session {
     this.socket?.close(4001, "Opened in another view");
     this.socket = socket;
     let ready = false;
+    let intent: { line: string; expires: number } | undefined;
+    let sending: AbortController | undefined;
+    const active = () =>
+      ready && this.socket === socket && socket.readyState === socket.OPEN;
+    const report = (result: PromptResult) => {
+      if (active()) frame(socket, { type: "promptResult", result });
+    };
+    const prompt = (args: unknown[]) => {
+      if (!active()) return;
+      const current = intent;
+      intent = undefined;
+      const text =
+        current &&
+        Date.now() < current.expires &&
+        promptText(current.line, args);
+      if (!text) return report("promptMismatch");
+      if (!ticket.direct) return report("promptOutside");
+      if (sending) return report("promptBusy");
+      sending = new AbortController();
+      void deliver(
+        text,
+        AbortSignal.any([sending.signal, AbortSignal.timeout(30000)]),
+      )
+        .then(
+          () => report("promptSent"),
+          () => report("promptFailed"),
+        )
+        .finally(() => {
+          sending = undefined;
+        });
+    };
     const run = (work: () => Promise<void>) => {
       this.queue = this.queue
         .then(work)
         .catch((error) => this.end(String(error)));
     };
     socket.once("close", () => {
+      sending?.abort();
       revoke();
       if (this.socket !== socket) return;
       this.socket = undefined;
@@ -142,7 +228,13 @@ class Session {
           socket.close(4002, "Invalid or oversized input");
           return;
         }
+        if (msg.type === "promptEnter") {
+          intent = { line: msg.line, expires: Date.now() + 5000 };
+          this.engine.input({ type: "keys", keys: "<CR>" });
+          return;
+        }
         if (msg.type === "park") {
+          sending?.abort();
           if (own?.active())
             this.parked = {
               token: msg.token,
@@ -211,6 +303,7 @@ class Session {
           if (this.socket === socket)
             frame(socket, { type: "statusline", value });
         },
+        prompt,
       );
       ready = true;
       frame(socket, {
@@ -457,6 +550,7 @@ export default defineFacet((host) => {
     },
   });
   contribute(host, nvim.id("connections"), (self) => {
+    const runtime = self.registry(ServerRuntime);
     self.onLive(async (ctx) => {
       try {
         await untilAborted(ctx);
@@ -629,7 +723,23 @@ export default defineFacet((host) => {
             );
             sessions.set(sessionId, session);
           }
-          session.show(socket, ticket, grants, () => eligible);
+          session.show(
+            socket,
+            ticket,
+            grants,
+            () => eligible,
+            async (text, signal) => {
+              const session = sessionOf(workspace);
+              const callerKey = callerKeyOf({
+                kind: "person",
+                person: who.person,
+              });
+              await runtime.value.host.root(
+                (root) => sendPrompt(root, session, callerKey, text, signal),
+                withAbortSignal(signal, ctx),
+              );
+            },
+          );
         },
       },
     });

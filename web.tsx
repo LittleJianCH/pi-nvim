@@ -21,6 +21,7 @@ import { OverlayState } from "./src/overlay-state.ts";
 import { Overlays } from "./src/overlays.tsx";
 import { watchTheme } from "./src/theme.ts";
 import { Renderer } from "./src/renderer.ts";
+import { promptIntent } from "./src/prompt.ts";
 import { bindInput } from "./src/input.ts";
 import type { Frame, Options, Request, Sharing } from "./src/protocol.ts";
 import styles from "./editor.module.css";
@@ -288,6 +289,7 @@ function Workbench({ held, thing, workspace }: Props) {
       document.removeEventListener("focusin", dismiss, true);
     };
   }, [agent, machineOpen]);
+  const [notice, setNotice] = useState("");
   const [status, setStatus] = useState("");
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
     () => (sessionStorage.getItem(key) ? { ...options, resume: true } : null),
@@ -385,7 +387,25 @@ function Workbench({ held, thing, workspace }: Props) {
       setPanel(null);
       start(null);
     }
+    let overlay = new OverlayState();
+    let noticeTimer: number | undefined;
     const send = (msg: Request) => {
+      if (
+        msg.type === "keys" &&
+        msg.keys === "<CR>" &&
+        ready &&
+        ws?.readyState === WebSocket.OPEN
+      ) {
+        const line = overlay.getSnapshot().commands.at(-1);
+        if (
+          line?.prefix === ":" &&
+          line.text.length <= 65536 &&
+          promptIntent(line.text)
+        ) {
+          ws.send(JSON.stringify({ type: "promptEnter", line: line.text }));
+          return;
+        }
+      }
       if (ready && ws?.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify(msg));
     };
@@ -476,12 +496,20 @@ function Workbench({ held, thing, workspace }: Props) {
       }
       const url = new URL(result.value.url, location.href);
       url.protocol = url.protocol.replace("http", "ws");
-      const overlay = new OverlayState();
+      overlay = new OverlayState();
       setOverlays(overlay);
       ws = new WebSocket(url);
       ws.onmessage = (e) => {
         if (disposed) return;
         const msg: Frame = JSON.parse(e.data);
+        if (msg.type === "promptResult") {
+          setNotice(t(msg.result));
+          window.clearTimeout(noticeTimer);
+          noticeTimer = window.setTimeout(
+            () => setNotice(""),
+            msg.result === "promptSent" ? 2000 : 4500,
+          );
+        }
         if (msg.type === "eligibility") {
           setCanShare(msg.canShare);
           if (!msg.canShare) {
@@ -551,6 +579,8 @@ function Workbench({ held, thing, workspace }: Props) {
     open();
     return () => {
       disposed = true;
+      window.clearTimeout(noticeTimer);
+      setNotice("");
       share.current = () => {};
       window.clearTimeout(timer);
       if (
@@ -808,7 +838,9 @@ function Workbench({ held, thing, workspace }: Props) {
               )}
             </div>
           )}
-          {status && <output className={styles.status}>{status}</output>}
+          {(status || notice) && (
+            <output className={styles.status}>{status || notice}</output>
+          )}
           <button
             ref={agentButton}
             className={`${styles.chip} ${styles.badge}`}

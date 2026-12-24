@@ -192,6 +192,16 @@ test(
     const panel = p.locator("[data-nvim-editor]");
     const bar = panel.locator("[data-nvim-status]");
     await bar.getByText("NORMAL").waitFor();
+    await p.keyboard.type("::check prompt delivery");
+    await panel.getByText(/Pi check prompt delivery/).waitFor();
+    await p.keyboard.press("Enter");
+    const notice = panel.locator("output:visible");
+    await notice.waitFor();
+    assert.match(
+      await notice.innerText(),
+      session ? /Sent to Pi/ : /inside a session/,
+    );
+    assert.equal(await panel.getAttribute("data-sharing"), "off");
     await p.keyboard.type(":set wildoptions=pum wildmode=full");
     await panel.getByText(/wildoptions=pum/).waitFor();
     await p.keyboard.press("Enter");
@@ -212,6 +222,19 @@ test(
     });
     await cdp.send("Input.insertText", { text: "中文" });
     await p.keyboard.press("Escape");
+    if (session) {
+      // A bare RPC from an editor/plugin cannot send, even after a successful command.
+      await p.keyboard.type(
+        ":lua vim.rpcnotify(1, 'pinvim.editor.prompt', 'unsolicited')",
+      );
+      await p.keyboard.press("Enter");
+      await panel.getByText(/Not sent\./).waitFor();
+      await p.keyboard.type("0vl::explain selection");
+      await panel.getByText(/Pi explain selection/).waitFor();
+      await p.keyboard.press("Enter");
+      await panel.getByText("Sent to Pi", { exact: true }).waitFor();
+      assert.equal(await panel.getAttribute("data-sharing"), "off");
+    }
     const canvas = panel.locator("canvas");
     const before = await canvas.boundingBox();
     await p.setViewportSize({ width: 1010, height: 640 });

@@ -5,6 +5,7 @@ for name, source in pairs(sources) do
   modules[name] = assert(loadstring(source, '@pi-nvim/' .. name .. '.lua'))
 end
 package.loaded['pinvim.embedded'] = modules
+modules.commands()
 
 if remote then
   local uv = vim.uv
