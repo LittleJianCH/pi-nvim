@@ -128,8 +128,21 @@ test(
         .click();
     }
     await p.getByText("Neovim", { exact: true }).first().click();
+    if (session) {
+      // No launcher interaction: open on the session machine, then explicitly
+      // quit to exercise the advanced setup and failure paths below.
+      const editor = p.locator(
+        "[data-nvim-editor][data-machine=true][data-ready=true]",
+      );
+      await editor.locator("canvas").click({ position: { x: 8, y: 8 } });
+      await p.keyboard.type(":qa");
+      await p.keyboard.press("Enter");
+      const follow = p.getByLabel(/Follow session machine/);
+      await follow.waitFor();
+      assert.ok(await follow.isChecked());
+      if (!machine) await follow.uncheck();
+    }
     if (machine) {
-      await p.getByLabel(/Follow session machine/).check();
       await p.locator("[data-nvim-editor] select").selectOption("synced");
       await button(/^Sync configuration$/).click();
       await p.getByText("init.lua", { exact: true }).waitFor();

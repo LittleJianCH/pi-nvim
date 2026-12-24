@@ -228,7 +228,6 @@ function Workbench({ held, thing, workspace }: Props) {
   );
   const [session, setSession] = useState<SessionTarget>();
   const [lookupError, setLookupError] = useState("");
-  const [follow, setFollow] = useState<boolean>();
   const [draft, setDraft] = useState<Options>();
   const syncConfig = useRef<() => void>(null);
   const [font, setFont] = useState(() =>
@@ -294,6 +293,9 @@ function Workbench({ held, thing, workspace }: Props) {
   const [target, start] = useState<(Options & { resume: boolean }) | null>(
     () => (sessionStorage.getItem(key) ? { ...options, resume: true } : null),
   );
+  const [follow, setFollow] = useState(!target || !!target.machine);
+  // Only auto-open once. Exit, detach and failed connections must stay on setup.
+  const [autoOpen, setAutoOpen] = useState(!target);
   const host = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     area = useRef<HTMLTextAreaElement>(null);
@@ -322,10 +324,7 @@ function Workbench({ held, thing, workspace }: Props) {
     };
   }, [target, canRemote, workspace]);
   const machine =
-    canRemote &&
-    session?.machine &&
-    (session.pinned ||
-      (follow ?? (options.machine === session.machine || !session.local)))
+    canRemote && session?.machine && (session.pinned || follow)
       ? session
       : undefined;
   const saved = draft && draft.machine === machine?.machine ? draft : options;
@@ -339,7 +338,14 @@ function Workbench({ held, thing, workspace }: Props) {
     : local;
   const change = machine ? setDraft : setLocal;
   const checking = canRemote && !session && !lookupError;
-  const blocked = checking || (!!lookupError && follow !== false);
+  const blocked = checking || (!!lookupError && follow);
+  useEffect(() => {
+    if (!autoOpen || checking || !granted) return;
+    setAutoOpen(false);
+    if (!machine || blocked) return;
+    setOptions(launch);
+    start({ ...launch, resume: machine.pinned });
+  }, [autoOpen, checking, granted, machine, blocked, launch]);
   useEffect(() => {
     localStorage.setItem("pinvim.editor.font", JSON.stringify(font));
     refresh.current();
@@ -609,6 +615,7 @@ function Workbench({ held, thing, workspace }: Props) {
     };
   }, [key, target, granted, workspace]);
   if (!granted) return <p>{t("denied")}</p>;
+  if (autoOpen && canRemote) return <p>{r("checking")}</p>;
   const machineName = options.label || options.machine;
   const machineControl = options.machine && (
     <button
@@ -680,7 +687,7 @@ function Workbench({ held, thing, workspace }: Props) {
               <label>
                 <input
                   type="checkbox"
-                  checked={follow === false}
+                  checked={!follow}
                   onChange={(e) => setFollow(!e.target.checked)}
                 />{" "}
                 {r("local")}
