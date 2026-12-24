@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Renderer } from "../src/renderer.ts";
+import { OverlayState } from "../src/overlay-state.ts";
 
 const flush = ["flush", []];
 
@@ -215,4 +216,28 @@ test("cached highlight styles invalidate on hl_attr_define and default_colors_se
       ["#654321", "bold 16px Menlo, monospace"],
     ],
   );
+});
+
+test("mode and command line expose only the last complete frame", () => {
+  const { renderer } = fixture();
+  const overlay = new OverlayState();
+  const mode = (name: string) => ["mode_change", [name, 0]];
+  const show = ["cmdline_show", [[[0, "echo"]], 4, ":", "", 0, 1]];
+  const hide = ["cmdline_hide", [1]];
+  function batch(...events: unknown[]) {
+    const committed = renderer.redraw(events);
+    overlay.redraw(events);
+    assert.equal(committed, events.includes(flush));
+    return [renderer.modeName, overlay.getSnapshot().commands.at(-1)?.text];
+  }
+  assert.deepEqual(batch(mode("insert")), ["normal", undefined]);
+  assert.deepEqual(batch(flush), ["insert", undefined]);
+  assert.deepEqual(
+    batch(mode("normal"), flush, mode("visual"), flush, mode("cmdline_normal")),
+    ["visual", undefined],
+  );
+  assert.deepEqual(batch(show), ["visual", undefined]);
+  assert.deepEqual(batch(flush, hide), ["cmdline_normal", "echo"]);
+  assert.deepEqual(batch(mode("normal")), ["cmdline_normal", "echo"]);
+  assert.deepEqual(batch(flush), ["normal", undefined]);
 });

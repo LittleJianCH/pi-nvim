@@ -300,6 +300,16 @@ test(
     });
     await button(/Editor settings|编辑器设置/).click();
     const toggle = p.getByLabel(/Pi Roam statusline|Pi Roam 原生状态栏/);
+    // Drive actual Neovim mode changes without focusing the editor.
+    await toggle.focus();
+    await canvas.dispatchEvent("keydown", { key: "i" });
+    await panel
+      .locator('textarea[tabindex="0"]')
+      .waitFor({ state: "attached" });
+    assert.ok(await toggle.evaluate((el) => el === document.activeElement));
+    await panel.locator("textarea").dispatchEvent("keydown", { key: "Escape" });
+    await panel.locator('canvas[tabindex="0"]').waitFor({ state: "attached" });
+    assert.ok(await toggle.evaluate((el) => el === document.activeElement));
     await toggle.uncheck();
     await bar.waitFor({ state: "hidden" });
     await toggle.check();

@@ -597,8 +597,9 @@ function Workbench({ held, thing, workspace }: Props) {
           else takeFocus();
         },
         onRedraw: (events) => {
-          renderer.redraw(events);
+          const flushed = renderer.redraw(events);
           overlay.redraw(events);
+          if (!flushed) return;
           // Follow Neovim, not guessed mappings. Never reclaim focus from a
           // settings panel, the chat composer or another editor during redraw.
           const commands =

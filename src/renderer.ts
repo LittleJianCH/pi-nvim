@@ -59,6 +59,7 @@ export class Renderer {
   private cursorCol = 0;
   private modes: Mode[] = [];
   private mode = 0;
+  private workingModeName = "normal";
   modeName = "normal";
   private busy = false;
   private disposed = false;
@@ -127,12 +128,15 @@ export class Renderer {
   }
 
   // A single frame may span multiple notifications. Do not expose intermediate state.
-  redraw(events: unknown[]): void {
-    if (this.disposed) return;
+  redraw(events: unknown[]): boolean {
+    if (this.disposed) return false;
+    let flushed = false;
     for (const event of events) {
       if (!Array.isArray(event)) continue;
       const [name, ...calls] = event;
       if (name === "flush") {
+        this.modeName = this.workingModeName;
+        flushed = true;
         this.pending = false;
         this.flush();
         continue;
@@ -195,7 +199,7 @@ export class Renderer {
             this.dirty.add(this.cursorRow);
             break;
           case "mode_change":
-            this.modeName = a;
+            this.workingModeName = a;
             this.mode = b;
             this.dirty.add(this.cursorRow);
             break;
@@ -207,6 +211,7 @@ export class Renderer {
         }
       }
     }
+    return flushed;
   }
 
   private scroll(
