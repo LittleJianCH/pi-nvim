@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import plugin from "../plugin.json" with { type: "json" };
 import { Engine } from "../src/engine.ts";
 import { OverlayState } from "../src/overlay-state.ts";
 
@@ -39,6 +40,52 @@ function screen() {
   };
   return { lines, sizes, events, redraw };
 }
+
+test(
+  "Pi intro follows the grid and yields the first key to the empty buffer",
+  { skip, timeout: 10000 },
+  async (t) => {
+    const engine = new Engine(options, () => {});
+    t.after(() => engine.dispose());
+    const grid: string[][] = [];
+    const text = () => grid.map((row) => row.join("").trimEnd()).join("\n");
+    await engine.attach(72, 28, (batch) => {
+      for (const event of batch) {
+        if (!Array.isArray(event)) continue;
+        if (event[0] === "grid_clear") grid.length = 0;
+        if (event[0] !== "grid_line") continue;
+        for (const [, y, start, cells] of event.slice(1)) {
+          const row = (grid[y] ??= []);
+          let x = start;
+          for (const [char, , repeat = 1] of cells) {
+            for (let i = 0; i < repeat; i++) row[x++] = char;
+          }
+        }
+      }
+    });
+    const title = `Pi × NVIM v${plugin.version}`;
+    await t.waitFor(() => {
+      assert.ok(text().includes(title));
+      assert.ok(text().includes("https://github.com/LittleJianCH/pi-nvim"));
+      assert.ok(text().includes("││───╯││   ×   ││╲╲││"));
+      assert.ok(text().includes(":help Kuwasha"));
+    });
+    engine.input({ type: "resize", cols: 40, rows: 14 });
+    await t.waitFor(() => {
+      assert.ok(
+        text().includes(
+          " ".repeat(Math.floor((40 - title.length) / 2)) + title,
+        ),
+      );
+      assert.ok(!text().includes("github.com"));
+    });
+    engine.input({ type: "keys", keys: "ihello<Esc>" });
+    await t.waitFor(() => {
+      assert.equal(grid[0].join("").trimEnd(), "hello");
+      assert.ok(!text().includes(title));
+    });
+  },
+);
 
 test(
   "detaching keeps the buffer alive and reattaching redraws a fresh UI",

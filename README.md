@@ -44,6 +44,7 @@ defaults delete com.earendil.pi-roam ApplePressAndHoldEnabled
 ## 使用
 
 - 默认读取目标机器用户的 `init.lua`。选择「使用干净配置启动」可用 `--clean -i NONE` 排查配置问题。启动参数只在创建新进程时生效。
+- 空白启动时显示 Pi × NVIM 字符首页，沿用当前配色，按键后直接进入正常操作。若要隐藏首页，在 `init.lua` 中加入 `vim.opt.shortmess:append("I")`。
 - 点击画布聚焦。试试 `:edit README.md`、`i`、`Esc`、`:w`。`Ctrl-V` 保留给 Vim；粘贴使用 `Cmd-V` 或浏览器支持的 `Ctrl-Shift-V`。鼠标行为由 Neovim 的 `mouse` 选项控制，可运行 `:set mouse=a`。
 - 在会话分栏中切换标签时，Neovim 视图保持挂载。鼠标移到编辑器上，点击右下角齿轮打开设置，可调整等宽字体、字号和行高。默认跟随 Pi Roam 深浅色外观，使用珊瑚红、蓝色和琥珀黄区分关键字、函数与类型、字符串与数字，由 Neovim 应用两套独立的明暗色板。取消「跟随 Pi Roam 主题」即可还原 Neovim 原始网格配色，无需重启，也不写入配置文件。
 - 默认启用「Pi Roam 原生状态栏」。底部显示模式、当前文件名、未保存标记、只读状态、Visual 选区行数、错误/警告数、行号与屏幕列。宽度足够时还会显示文件类型、编码、光标所在行的百分比和可用的 `gitsigns` 分支。点击右下角齿轮关闭此项可恢复 Neovim 自带的状态栏（包括 lualine）。此功能只在当前进程内注册事件，向浏览器发送元数据而非选中内容，本身不会向 Agent 共享内容。
