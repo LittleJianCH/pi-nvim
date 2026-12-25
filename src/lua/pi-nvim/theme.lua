@@ -64,7 +64,7 @@ local function apply(p)
     'Statement Conditional Repeat Label Operator Keyword Exception PreProc Include Define Macro PreCondit StorageClass Boolean',
     { fg = p.coral }
   )
-  set('Function Type Typedef Structure Tag @constructor @module', { fg = p.blue })
+  set('Directory Function Type Typedef Structure Tag @constructor @module', { fg = p.blue })
   set('Constant String Character Number Float Special SpecialChar', { fg = p.amber })
   -- Some themes define these directly instead of linking to Vim syntax groups.
   set('@keyword @operator @boolean', { fg = p.coral })
