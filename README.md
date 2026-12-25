@@ -39,7 +39,7 @@ defaults delete com.earendil.pi-roam ApplePressAndHoldEnabled
 同步为手动单向全量快照，从 **Pi 服务端** 的 `$XDG_CONFIG_HOME/nvim`（默认 `~/.config/nvim`，不是浏览器所在设备）到目标机器的 `$XDG_CONFIG_HOME/pi-nvim`。仅同步模式设置 `NVIM_APPNAME=pi-nvim`；Machine 模式同时设置 `PI_NVIM=1` 和 `PI_NVIM_REMOTE=1`。直接运行 `nvim` 的配置不变。插件、LSP、Treesitter 等需在目标端安装；路径应使用 `vim.fn.stdpath()`。硬编码路径和用户配置执行的写入不受此隔离保护。
 
 - 目标需要 Python 3，原子更新依赖 Linux `renameat2` 或 macOS `renamex_np`。先在同一文件系统暂存；仅替换 pi-nvim 管理且内容未变的目录。已有未托管目录或远端修改（包括插件改写锁文件）会拒绝覆盖。请先自行比较、备份和移走冲突目录。更新会移除本次快照中已不存在的受管文件；没有版本历史或反向同步。
-- 限 2,048 个文件、8 MiB 内容。不跟随符号链接，配置根目录须为真实目录。跳过 `.git`、`.env`、常见密钥文件和 `local.lua` 等。可在配置目录创建 `.pi-nvimignore`，每行一个 glob，如 `lua/personal/**`、`*.private.lua`，`#` 开头为注释。文件名过滤**不能识别嵌入 Lua 的凭据**，请先检查内容，仅向可信机器发送。预览两分钟有效，确认发送的是预览时的快照。
+- 限 2,048 个文件、8 MiB 内容。本地 `nvim` 目录可通过符号链接指向配置仓库；同步时只解析一次根目录，不跟随目录内部的符号链接。`$XDG_CONFIG_HOME` 和远端目标目录仍不允许使用符号链接。跳过 `.git`、`.env`、常见密钥文件和 `local.lua` 等。可在配置目录创建 `.pi-nvimignore`，每行一个 glob，如 `lua/personal/**`、`*.private.lua`，`#` 开头为注释。文件名过滤**不能识别嵌入 Lua 的凭据**，请先检查内容，仅向可信机器发送。预览两分钟有效，确认发送的是预览时的快照。
 
 ## 使用
 

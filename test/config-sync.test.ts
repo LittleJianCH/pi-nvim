@@ -81,9 +81,31 @@ test("snapshot uses fixed XDG nvim, ignores sensitive, ignored and linked files"
   ]);
   writeFileSync(join(config, "large"), Buffer.alloc(8 * 1024 * 1024));
   await assert.rejects(snapshot(), /size limit/);
+});
+
+test("snapshot resolves a linked dotfiles root but skips links inside it", async (t) => {
+  const { config, remote } = fixture(t);
+  const repo = join(remote, "dotfiles");
+  mkdirSync(repo);
+  writeFileSync(join(repo, "init.lua"), "return {}");
+  writeFileSync(join(repo, ".pi-nvimignore"), "ignored.lua");
+  writeFileSync(join(repo, "ignored.lua"), "ignored");
+  writeFileSync(join(remote, "outside.lua"), "outside");
+  symlinkSync("../outside.lua", join(repo, "file"));
+  symlinkSync("..", join(repo, "dir"));
   rmSync(config, { recursive: true });
-  symlinkSync(remote, config);
-  await assert.rejects(snapshot(), /symlink/);
+  symlinkSync(repo, config);
+  assert.deepEqual((await snapshot()).files, ["init.lua"]);
+});
+
+test("snapshot rejects missing and non-directory link targets", async (t) => {
+  const { config, remote } = fixture(t);
+  const target = join(remote, "file");
+  rmSync(config, { recursive: true });
+  symlinkSync(target, config);
+  await assert.rejects(snapshot(), { code: "ENOENT" });
+  writeFileSync(target, "not a directory");
+  await assert.rejects(snapshot(), /configuration directory/);
 });
 const python = { skip: !!spawnSync("python3", ["--version"]).error };
 

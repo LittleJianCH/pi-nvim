@@ -66,11 +66,10 @@ export async function snapshot(): Promise<{
     throw new Error(
       "Expected an absolute local configuration directory, not a symlink",
     );
-  const root = path.join(home, "nvim");
+  // Resolve the dotfiles link once; never follow links inside the snapshot.
+  const root = await realpath(path.join(home, "nvim"));
   if (!(await lstat(root)).isDirectory())
-    throw new Error(
-      "Expected a local nvim configuration directory, not a symlink",
-    );
+    throw new Error("Expected a local nvim configuration directory");
   const patterns = await ignores(root);
   const entries: [string, string][] = [];
   let budget = maxBytes;
