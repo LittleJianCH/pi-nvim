@@ -1,6 +1,6 @@
 # Neovim
 
-在 Pi Roam 内编辑本机或当前会话机器上的文件。插件启动真正的 Neovim，用 Canvas 绘制代码网格，用 React 绘制命令行和补全菜单；不经过终端，也不要求在 `init.lua` 中安装配套插件。仅 Pi 所有者可操作界面；可按会话授权 Agent 读取和导航。
+在 Pi Roam 内编辑本机或当前会话机器上的文件。插件启动真正的 Neovim，用 Canvas 绘制代码网格，用 React 绘制命令行和补全菜单；不经过终端，也不要求在 `init.lua` 中安装配套插件。仅 Pi 所有者可操作界面；同会话中有权限的 Agent 可直接读取和导航。
 
 ## 安装
 
@@ -58,18 +58,18 @@ defaults delete com.earendil.pi-roam ApplePressAndHoldEnabled
 在会话内创建的 Neovim 条目中，Normal 模式输入 `::帮我跑测试` 并按回车。第二个冒号会展开为 `Pi `，也可以直接输入 `:Pi 帮我跑测试`。消息以 **Neovim** 的名义发给该会话的主 Agent；忙时排队，不切换焦点，不保存文件。
 
 - 普通命令只发送问题（最多 16 KiB）。用 `v`、`V` 或 `Ctrl-V` 选中代码后输入 `::解释这段`，会附带文件名、行号和实际选中文本（含未保存内容，最多 500 行、64 KiB）。发送前请检查是否含敏感信息。
-- 需要会话发送权限，不必开启编辑器共享，也不会自动开启共享。上级工作区继承的条目不能发送。
+- 需要会话发送权限。上级工作区继承的条目不能发送。
 - 仅支持在内置命令行显示完整命令后按回车发送。已有 `:Pi` 命令或缩写不会被覆盖；若已有冲突的命令行映射，请直接使用 `:Pi`。
 
-## 与会话 Agent 协作（v0.3）
+## 与会话 Agent 协作
 
 1. **在目标会话内**新建 Neovim 条目。选择项目目录启动，避免使用范围过大的家目录。项目或上级工作区继承的编辑器不可共享。Agent 需有此条目的 `agent` 权限（默认 Editor 及以上）。
-2. 点右下角 `PI` → **仅读取**。灰色表示关闭，蓝色表示已共享。**共享不只限于选区**：包括未命名缓冲区、启动目录下普通的已列出缓冲区、未保存内容、诊断和磁盘差异。请先关闭含敏感信息的缓冲区。仅按工具调用读取，返回的内容可能进入模型上下文和聊天历史。
+2. 编辑器连接就绪后，同会话中有权限的 Agent 即可读取和导航，无需额外授权。**读取范围不只限于选区**：包括未命名缓冲区、启动目录下普通的已列出缓冲区、未保存内容、诊断和磁盘差异。仅按工具调用读取，返回的内容可能进入模型上下文和聊天历史。请避免在此编辑器中打开敏感信息。
 3. 用 `v`、`V` 或 `Ctrl-V` 选中代码，保持选区，直接在同一会话问「我现在选中的代码是什么？」。无需保存或复制。没有活动选区时不会拿上次选区代替。
-4. 如需跳转，选择 **读取与导航**（`PI ↗`）。这允许打开启动目录内的现有普通文件、移动光标、短暂高亮和新建当前文件的 quickfix 列表。仅 Normal 模式可用。打开文件会跳过切换时的自动命令和 modeline，因此文件类型或 LSP 可能不会自动启动。
-5. `PI` 菜单显示关联会话。切换同一会话内的标签且视图仍挂载时继续共享；切到其他会话、视图卸载时暂停共享。同一页面重新打开原会话的编辑器时，只有同一登录身份、同一进程且权限仍有效才自动恢复。选择「关闭共享」或「断开」可明确撤销；其他窗口接管、网络断线或刷新页面后需重新开启。撤销不会清除已返回的结果。
+4. Agent 可以打开启动目录内的现有普通文件、移动光标、短暂高亮和新建当前文件的 quickfix 列表。仅 Normal 模式可用。打开文件会跳过切换时的自动命令和 modeline，因此文件类型或 LSP 可能不会自动启动。
+5. 切换标签时，连接仍在的编辑器继续可用。断开连接或卸载视图后，Agent 无法再通过插件访问该编辑器；连接恢复后自动可用。断开不会清除已返回的结果。
 
-工具命名空间 `pinvim__editor__editor`：`editors` 列出共享编辑器，有多个时需通过 `editor` 指定条目 ID。`context`、`selection`、`buffers`、`buffer`、`diagnostics`、`diff` 为读取工具，`open`、`jump`、`highlight`、`quickfix` 为导航工具。行号和 UTF-8 字节列从 1 开始，结束行包含在内。每次读取缓冲区最多 500 行、64 KiB；选区过大时拒绝读取。`diff` 比较当前缓冲区和磁盘文本，不是 Git diff。建议使用 Neovim 0.13。
+工具命名空间 `pinvim__editor__editor`：`editors` 列出已连接的编辑器，有多个时需通过 `editor` 指定条目 ID。`context`、`selection`、`buffers`、`buffer`、`diagnostics`、`diff` 为读取工具，`open`、`jump`、`highlight`、`quickfix` 为导航工具。行号和 UTF-8 字节列从 1 开始，结束行包含在内。每次读取缓冲区最多 500 行、64 KiB；选区过大时拒绝读取。`diff` 比较当前缓冲区和磁盘文本，不是 Git diff。建议使用 Neovim 0.13。
 
 ## 权限与限制
 
@@ -96,7 +96,7 @@ npm run test:machine # 此设备的真实 Machine 通道、隔离配置、同步
 | --- | --- |
 | `contract.ts`、`plugin.ts` | Thing、权限、消息和视图声明 |
 | `server.ts` | 单次签名连接、权限跟踪、实例和视图切换 |
-| `worker.ts`、`tools.ts` | 会话工具注册与共享编辑器发现 |
+| `worker.ts`、`tools.ts` | 会话工具注册与已连接的编辑器发现 |
 | `src/access.ts`、`src/bridge.ts`、`src/lua/pi-nvim/agent.lua`、`src/lua/pi-nvim/selection.lua`、`src/lua/pi-nvim/highlight.lua` | 授权校验、请求白名单和固定 Neovim 操作 |
 | `src/engine.ts`、`src/transport.ts` | 本机 / Machine 进程、Msgpack-RPC、UI attach/detach |
 | `machine.ts`、`src/machine-server.ts`、`src/machine-worker.ts` | Worker 会话权限、进程队列和二进制管道转发 |

@@ -1,14 +1,11 @@
 import { BRIDGE_LIMITS, type BridgeRequest } from "./bridge.ts";
-import type { Sharing } from "./protocol.ts";
 
-/** Grants are tied to one live view, never a saved preference or a socket URL. */
+/** A session-local bridge exists only while its editor view is connected. */
 export interface Grant {
   workspace: string;
   machine?: string;
   machineName?: string;
-  mode: Exclude<Sharing, "off">;
   active: () => boolean;
-  revoke?: () => void;
   invoke: (
     request: BridgeRequest,
     authorized: () => boolean,
@@ -30,10 +27,7 @@ function index(value: unknown): number {
 function optional(value: unknown) {
   return value === undefined ? undefined : index(value);
 }
-export function decodeRequest(
-  m: Record<string, unknown>,
-  mode: Grant["mode"],
-): BridgeRequest {
+export function decodeRequest(m: Record<string, unknown>): BridgeRequest {
   const tool = m.tool;
   switch (tool) {
     case "context":
@@ -50,8 +44,6 @@ export function decodeRequest(
         end: optional(m.end),
       };
   }
-  if (mode !== "navigate")
-    throw Error("Navigation is disabled for this editor");
   switch (tool) {
     case "jump":
     case "highlight":
@@ -121,7 +113,7 @@ export async function invokeShared(
       : { shared: valid() };
   if (!grant || !valid()) throw Error("Editor not shared with this session");
   try {
-    return await grant.invoke(decodeRequest(m, grant.mode), valid);
+    return await grant.invoke(decodeRequest(m), valid);
   } finally {
     if (!valid()) throw Error("Editor access revoked");
   }

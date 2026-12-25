@@ -36,7 +36,7 @@ import { invokeShared, type Grant } from "./src/access.ts";
 import { install, snapshot } from "./src/config-sync.ts";
 import { serveMachines } from "./src/machine-server.ts";
 import type { Options } from "./src/protocol.ts";
-import { EditorSession, sendFrame, type Ticket } from "./src/session.ts";
+import { EditorSession, type Ticket } from "./src/session.ts";
 
 const route = nvim.route("attach");
 
@@ -113,9 +113,8 @@ async function watchWhileOpen<T, C, R extends { release(): void }>(
   resource: R,
   source: Watchable<T, C>,
   handlers: {
-    check?: (value: T) => boolean;
-    denyReason?: string;
-    onValue?: (value: T | undefined) => void;
+    check: (value: T) => boolean;
+    denyReason: string;
     onClosed: () => void;
   },
 ): Promise<boolean> {
@@ -127,28 +126,19 @@ async function watchWhileOpen<T, C, R extends { release(): void }>(
     void watch.stop();
     resource.release();
   };
-  if (
-    socket.readyState !== socket.OPEN ||
-    (handlers.check && !handlers.check(watch.value))
-  ) {
+  if (socket.readyState !== socket.OPEN || !handlers.check(watch.value)) {
     stop();
-    if (handlers.denyReason) socket.close(4003, handlers.denyReason);
+    socket.close(4003, handlers.denyReason);
     return false;
   }
   socket.once("close", stop);
-  handlers.onValue?.(watch.value);
   watch.start(async (event) => {
-    if (event.kind === "value" && "value" in event) {
-      if (handlers.check && !handlers.check(event.value)) {
-        socket.close(4003, handlers.denyReason ?? "Access lost");
-        return;
-      }
-      handlers.onValue?.(event.value);
-    } else if (handlers.check) {
-      socket.close(4003, handlers.denyReason ?? "Access lost");
-    } else {
-      handlers.onValue?.(undefined);
-    }
+    if (
+      event.kind !== "value" ||
+      !("value" in event) ||
+      !handlers.check(event.value)
+    )
+      socket.close(4003, handlers.denyReason);
   });
   void watch.closed.then(handlers.onClosed);
   return true;
@@ -473,45 +463,6 @@ export default defineFacet((host) => {
           )
             return;
 
-          let eligible = false;
-          if (direct) {
-            const agentRights = await ctx.get(Gives, {
-              workspace,
-              callerKey: callerKeyOf({
-                kind: "agent",
-                session: sessionOf(workspace),
-              }),
-            });
-            const update = (row?: {
-              depth: number;
-              ticks: readonly string[];
-            }) => {
-              const next = Boolean(
-                row?.depth === 0 && row.ticks.includes("agent"),
-              );
-              if (eligible === next) return;
-              eligible = next;
-              if (!eligible && grants.get(thing)?.workspace === workspace)
-                grants.get(thing)?.revoke?.();
-              sendFrame(socket, { type: "eligibility", canShare: eligible });
-            };
-            if (
-              !(await watchWhileOpen(
-                socket,
-                ctx,
-                agentRights,
-                agentRights.answers,
-                {
-                  onValue: (rows) => update(rows?.[thing]),
-                  onClosed: () => {
-                    if (socket.readyState === socket.OPEN) update();
-                  },
-                },
-              ))
-            )
-              return;
-          }
-
           let session = sessions.get(sessionId);
           if (
             (ticket.pinned && session !== ticket.pinned) ||
@@ -564,23 +515,17 @@ export default defineFacet((host) => {
             );
             sessions.set(sessionId, session);
           }
-          session.show(
-            socket,
-            ticket,
-            grants,
-            () => eligible,
-            async (text, signal) => {
-              const session = sessionOf(workspace);
-              const callerKey = callerKeyOf({
-                kind: "person",
-                person: who.person,
-              });
-              await runtime.value.host.root(
-                (root) => sendPrompt(root, session, callerKey, text, signal),
-                withAbortSignal(signal, ctx),
-              );
-            },
-          );
+          session.show(socket, ticket, grants, async (text, signal) => {
+            const session = sessionOf(workspace);
+            const callerKey = callerKeyOf({
+              kind: "person",
+              person: who.person,
+            });
+            await runtime.value.host.root(
+              (root) => sendPrompt(root, session, callerKey, text, signal),
+              withAbortSignal(signal, ctx),
+            );
+          });
         },
       },
     });

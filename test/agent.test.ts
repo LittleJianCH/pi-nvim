@@ -47,7 +47,7 @@ async function session(t: TestContext, mode: "real" | "echo" | "selection") {
     cpSync(new URL(path, source), join(root, path), { recursive: true });
   }
   if (mode !== "real") {
-    // Stand in only for an owner sharing a live read-only UI. Leave the
+    // Stand in only for an owner opening a live UI. Leave the
     // server's caller checks, grant validation and request dispatch intact.
     const path = join(root, "server.ts");
     const code = readFileSync(path, "utf8");
@@ -59,7 +59,7 @@ async function session(t: TestContext, mode: "real" | "echo" | "selection") {
         anchor,
         `${anchor}
       if (caller.kind === "agent") grants.set(thing, {
-        workspace, mode: "read", active: () => true,
+        workspace, active: () => true,
         invoke: ${
           mode === "echo"
             ? "async args => ({thing,args})"
@@ -171,7 +171,7 @@ test(
     assert.deepEqual(await answer(list), { editors: [] });
     assert.match(
       await script(inspect(thing), true),
-      /No matching Neovim editor shared/,
+      /No matching Neovim editor open/,
     );
   },
 );
@@ -206,15 +206,12 @@ test(
       thing: editor,
       args: { tool: "context" },
     });
-    assert.match(
-      await script(
-        "return await tools.pinvim__editor__editor__jump({line:1})",
-        true,
-      ),
-      /Navigation is disabled/,
+    assert.deepEqual(
+      await answer("return await tools.pinvim__editor__editor__jump({line:1})"),
+      { thing: editor, args: { tool: "jump", line: 1 } },
     );
     const second = await make("Code");
-    assert.match(await script(implicit, true), /Multiple shared editors/);
+    assert.match(await script(implicit, true), /Multiple open editors/);
     assert.deepEqual(
       await answer(
         `return await tools.pinvim__editor__editor__buffer({editor:"${second}",start:2,end:4})`,
@@ -225,7 +222,7 @@ test(
     assert.deepEqual(await answer(list), { editors: [] });
     assert.match(
       await script(inspect(second), true),
-      /No matching Neovim editor shared/,
+      /No matching Neovim editor open/,
     );
   },
 );

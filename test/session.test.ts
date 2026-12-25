@@ -113,14 +113,12 @@ test("EditorSession takeover revokes old grant and ignores old socket close", as
     first as unknown as WebSocketHandle,
     makeTicket(),
     grants,
-    () => true,
     async () => {},
   );
   await t.waitFor(() => assert.equal(first.sent.at(-1)?.type, "ready"));
 
-  first.receive({ type: "sharing", mode: "read" });
-  assert.equal(grants.get("editor-1")?.mode, "read");
-  assert.deepEqual(first.sent.at(-1), { type: "sharing", mode: "read" });
+  const original = grants.get("editor-1")!;
+  assert.ok(original.active());
 
   // Second view takes over: first closes with 4001 and its close does not detach second.
   const second = new FakeSocket();
@@ -128,7 +126,6 @@ test("EditorSession takeover revokes old grant and ignores old socket close", as
     second as unknown as WebSocketHandle,
     makeTicket({ resume: true }),
     grants,
-    () => true,
     async () => {},
   );
   await t.waitFor(() => assert.equal(second.sent.at(-1)?.type, "ready"));
@@ -136,9 +133,8 @@ test("EditorSession takeover revokes old grant and ignores old socket close", as
     code: 4001,
     reason: "Opened in another view",
   });
-  assert.equal(grants.get("editor-1")?.active(), false);
-  second.receive({ type: "sharing", mode: "navigate" });
-  assert.equal(grants.get("editor-1")?.mode, "navigate");
+  assert.equal(original.active(), false);
+  assert.ok(grants.get("editor-1")?.active());
 
   const { detaches } = fake.counts();
   first.finishClose();
@@ -159,7 +155,7 @@ test("EditorSession takeover revokes old grant and ignores old socket close", as
   });
 });
 
-test("EditorSession park/restore token is one-use and identity-bound", async (t) => {
+test("EditorSession automatically enables the bridge on attach and reconnect", async (t) => {
   const fake = fakeEngine();
   const session = new EditorSession(
     baseOptions,
@@ -168,60 +164,26 @@ test("EditorSession park/restore token is one-use and identity-bound", async (t)
     () => fake.engine,
   );
   const grants = new Map<string, Grant>();
-  const token = "a".repeat(64);
 
   const first = new FakeSocket();
   session.show(
     first as unknown as WebSocketHandle,
     makeTicket(),
     grants,
-    () => true,
     async () => {},
   );
   await t.waitFor(() => assert.equal(first.sent.at(-1)?.type, "ready"));
-  first.receive({ type: "sharing", mode: "navigate" });
-  assert.equal(grants.get("editor-1")?.mode, "navigate");
-
-  first.receive({ type: "park", token });
-  assert.equal(grants.has("editor-1"), false);
+  assert.ok(grants.get("editor-1")?.active());
   first.close();
-
-  // Different signIn cannot restore parked grant.
-  const wrongSignIn = new FakeSocket();
-  session.show(
-    wrongSignIn as unknown as WebSocketHandle,
-    makeTicket({ resume: true, signIn: "signin-other" }),
-    grants,
-    () => true,
-    async () => {},
-  );
-  await t.waitFor(() => assert.equal(wrongSignIn.sent.at(-1)?.type, "ready"));
-  wrongSignIn.receive({ type: "restore", token });
-  assert.deepEqual(wrongSignIn.sent.at(-1), { type: "sharing", mode: "off" });
-  assert.equal(grants.has("editor-1"), false);
-
-  // Re-park and restore with matching identity.
-  wrongSignIn.receive({ type: "sharing", mode: "read" });
-  const token2 = "b".repeat(64);
-  wrongSignIn.receive({ type: "park", token: token2 });
-  wrongSignIn.close();
-
+  assert.equal(grants.size, 0);
   const resumed = new FakeSocket();
   session.show(
     resumed as unknown as WebSocketHandle,
-    makeTicket({ resume: true, signIn: "signin-other" }),
+    makeTicket({ resume: true }),
     grants,
-    () => true,
     async () => {},
   );
-  await t.waitFor(() => assert.equal(resumed.sent.at(-1)?.type, "ready"));
-  resumed.receive({ type: "restore", token: token2 });
-  assert.deepEqual(resumed.sent.at(-1), { type: "sharing", mode: "read" });
-  assert.equal(grants.get("editor-1")?.mode, "read");
-
-  // Token cannot be reused a second time.
-  resumed.receive({ type: "restore", token: token2 });
-  assert.deepEqual(resumed.sent.at(-1), { type: "sharing", mode: "off" });
+  await t.waitFor(() => assert.ok(grants.get("editor-1")?.active()));
   session.end("cleanup");
 });
 
@@ -242,7 +204,6 @@ test("EditorSession validates prompt intent, busy state, and outside-session rej
     socket as unknown as WebSocketHandle,
     makeTicket({ direct: true }),
     grants,
-    () => false,
     async (text) => {
       delivered.push(text);
       await gate.promise;
@@ -283,12 +244,12 @@ test("EditorSession validates prompt intent, busy state, and outside-session rej
     outside as unknown as WebSocketHandle,
     makeTicket({ direct: false }),
     grants,
-    () => false,
     async (text) => {
       delivered.push(text);
     },
   );
   await t.waitFor(() => assert.equal(outside.sent.at(-1)?.type, "ready"));
+  assert.equal(grants.get("editor-1")?.active() ?? false, false);
   outside.receive({ type: "promptEnter", line: "Pi hello" });
   fake.emitPrompt(["hello", null]);
   assert.deepEqual(outside.sent.at(-1), {
@@ -311,17 +272,11 @@ for (const timing of ["before", "during"]) {
       () => fake.engine,
     );
     const socket = new FakeSocket();
-    // sendFrame itself drops writes to a closed socket. Detect construction of
-    // a stale ready frame too (non-resume tickets only check sharing there).
-    let eligibilityChecks = 0;
+    const grants = new Map<string, Grant>();
     session.show(
       socket as unknown as WebSocketHandle,
       makeTicket(),
-      new Map(),
-      () => {
-        eligibilityChecks++;
-        return false;
-      },
+      grants,
       async () => {},
     );
     if (timing === "during") {
@@ -338,7 +293,7 @@ for (const timing of ["before", "during"]) {
     await t.waitFor(() => assert.equal(fake.counts().detaches, 2));
     assert.equal(fake.attached(), false);
     assert.deepEqual(socket.sent, []);
-    assert.equal(eligibilityChecks, 0);
+    assert.equal(grants.size, 0);
     session.end("cleanup");
     session.end("again");
     assert.deepEqual(fake.counts(), {

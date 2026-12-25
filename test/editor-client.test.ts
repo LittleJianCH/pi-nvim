@@ -56,12 +56,9 @@ function harness(overrides: Partial<EditorClientCallbacks> = {}) {
     onReady: () => {},
     onRedraw: () => {},
     onStatusline: () => {},
-    onSharing: () => {},
-    onEligibility: () => {},
     onPromptResult: () => {},
     onEnd: (reason, cleanExit, wasReady) =>
       ended.push({ reason, cleanExit, wasReady }),
-    onDisconnected: () => {},
     createSocket: () => {
       const s = new MockSocket();
       sockets.push(s);
@@ -75,7 +72,6 @@ function harness(overrides: Partial<EditorClientCallbacks> = {}) {
     cancelSchedule: (id) => {
       (id as unknown as { cancelled: boolean }).cancelled = true;
     },
-    randomToken: () => "c".repeat(64),
     ...overrides,
   };
 
@@ -91,20 +87,19 @@ function harness(overrides: Partial<EditorClientCallbacks> = {}) {
   };
 }
 
-test("EditorClient intercepts :Pi Enter, parks/restores sharing, and ignores late frames", async () => {
+test("EditorClient intercepts :Pi Enter and ignores late frames", async () => {
   const h = harness();
   const redraws: unknown[][] = [];
   const client = new EditorClient(
-    { resume: true, restoreToken: "a".repeat(64) },
+    { resume: true },
     { ...h.callbacks, onRedraw: (events) => redraws.push(events) },
   );
   client.start();
   await Promise.resolve();
   const ws = h.sockets[0]!;
-  ws.emitFrame({ type: "ready", options: opts, canShare: true });
-  assert.deepEqual(ws.sent, [{ type: "restore", token: "a".repeat(64) }]);
+  ws.emitFrame({ type: "ready", options: opts });
+  assert.deepEqual(ws.sent, []);
 
-  ws.emitFrame({ type: "sharing", mode: "read" });
   h.setCmdLine({ prefix: ":", text: "Pi explain this" });
   client.send({ type: "keys", keys: "<CR>" });
   assert.deepEqual(ws.sent.at(-1), {
@@ -117,9 +112,7 @@ test("EditorClient intercepts :Pi Enter, parks/restores sharing, and ignores lat
   client.send({ type: "keys", keys: "<CR>" });
   assert.deepEqual(ws.sent.at(-1), { type: "keys", keys: "<CR>" });
 
-  const parkedToken = client.dispose(true);
-  assert.equal(parkedToken, "c".repeat(64));
-  assert.deepEqual(ws.sent.at(-1), { type: "park", token: "c".repeat(64) });
+  client.dispose();
   assert.equal(ws.closed, true);
 
   // Late frames after disposal are ignored.
@@ -140,7 +133,7 @@ test("EditorClient retries transient closes with backoff and cancels pending ret
   await Promise.resolve();
   assert.deepEqual(resumes, [false]);
   const first = h.sockets[0]!;
-  first.emitFrame({ type: "ready", options: opts, canShare: false });
+  first.emitFrame({ type: "ready", options: opts });
 
   // Transient disconnect schedules retry 1 (1000ms) with resume=true.
   first.emitClose(1006, "network drop");
@@ -210,7 +203,7 @@ for (const outcome of ["success", "failure", "reject"]) {
         ["flush", []],
       ],
     });
-    ws.emitFrame({ type: "ready", options: opts, canShare: false });
+    ws.emitFrame({ type: "ready", options: opts });
     const snapshot = displayed!.getSnapshot();
     assert.equal(snapshot.commands[0].text, line);
     assert.equal(snapshot.popup?.items[0][0], "explain");

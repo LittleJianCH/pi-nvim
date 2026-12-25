@@ -3,6 +3,6 @@
   "name": "pinvim.editor",
   "version": "0.4.0",
   "title": "Neovim",
-  "description": "Native Neovim UI on this device or the session machine, with isolated configuration sync and opt-in agent access.",
+  "description": "Native Neovim UI on this device or the session machine, with isolated configuration sync and session-local agent access.",
   "icon": "code"
 }

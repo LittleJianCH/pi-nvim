@@ -35,15 +35,11 @@ test("only editor input is forwarded; dimensions and message sizes are bounded",
   assert.deepEqual(parse(JSON.stringify(mouse)), mouse);
 });
 
-test("view restoration accepts only an opaque token, never a permission or session override", () => {
-  const token = "a".repeat(64);
-  for (const type of ["park", "restore"]) {
-    assert.deepEqual(
-      parse(
-        JSON.stringify({ type, token, mode: "navigate", session: "other" }),
-      ),
-      { type, token },
+test("obsolete sharing and restoration frames are rejected", () => {
+  for (const type of ["sharing", "park", "restore"]) {
+    assert.equal(
+      parse(JSON.stringify({ type, token: "a".repeat(64), mode: "navigate" })),
+      null,
     );
-    assert.equal(parse(JSON.stringify({ type, token: "bad" })), null);
   }
 });

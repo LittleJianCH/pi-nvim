@@ -223,7 +223,10 @@ export function serveMachines(host: FacetHost<PiRoamPrincipal>) {
     },
     {
       admit: ({ workspace, machine }, principal, self) => {
-        const no = deny("Machine Work required", messages.message("outside"));
+        const no = deny(
+          "Machine Work required",
+          messages.message("machineWork"),
+        );
         if (principal.kind !== "worker" || principal.session !== workspace)
           return constant(no);
         return self.derive(

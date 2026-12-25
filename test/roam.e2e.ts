@@ -239,7 +239,6 @@ test(
       await notice.innerText(),
       session ? /Sent to Pi/ : /inside a session/,
     );
-    assert.equal(await panel.getAttribute("data-sharing"), "off");
     await p.keyboard.type(":set wildoptions=pum wildmode=full");
     await panel.getByText(/wildoptions=pum/).waitFor();
     await p.keyboard.press("Enter");
@@ -277,7 +276,6 @@ test(
       await panel.getByText(/Pi explain selection/).waitFor();
       await p.keyboard.press("Enter");
       await panel.getByText("Sent to Pi", { exact: true }).waitFor();
-      assert.equal(await panel.getAttribute("data-sharing"), "off");
     }
     const canvas = panel.locator("canvas");
     const before = await canvas.boundingBox();
@@ -314,56 +312,9 @@ test(
     await bar.waitFor({ state: "hidden" });
     await toggle.check();
     await bar.waitFor();
-    const badge = button(/Agent access:|Agent 访问权限:/);
-    const access = p.getByRole("dialog", {
-      name: /Agent access|Agent 访问权限/,
-    });
-    assert.equal(await access.count(), 0);
-    const chipStyle = (el: Element) => {
-      const s = getComputedStyle(el);
-      return [
-        s.fontSize,
-        s.fontWeight,
-        s.lineHeight,
-        s.padding,
-        s.borderRadius,
-        s.borderWidth,
-        s.height,
-      ];
-    };
-    assert.deepEqual(
-      await badge.evaluate(chipStyle),
-      await bar.getByText("NORMAL").evaluate(chipStyle),
-    );
-    await badge.click();
-    await access.waitFor();
-    assert.equal(await toggle.count(), 0);
+    assert.equal(await button(/Agent access:|Agent 访问权限:/).count(), 0);
+    await button(/Editor settings|编辑器设置/).click();
     if (session) {
-      await access.getByTitle("Editor fixture").waitFor();
-      const off = button(/^Sharing off$|^关闭共享$/);
-      assert.equal(await off.getAttribute("aria-pressed"), "true");
-      // A pane or WebView can restore focus between pointerdown and click.
-      // Pressing a permission row must still wait for a complete click.
-      const read = button(/^Read only$|^仅读取$/);
-      await read.evaluate((el) =>
-        el.addEventListener(
-          "mousedown",
-          () => {
-            el.closest("[data-pane-body]")?.querySelector("canvas")?.focus();
-          },
-          { once: true },
-        ),
-      );
-      await read.click();
-      await access.waitFor({ state: "hidden" });
-      assert.equal(await panel.getAttribute("data-sharing"), "read");
-      await badge.click();
-      await off.click();
-      await access.waitFor({ state: "hidden" });
-      assert.equal(await panel.getAttribute("data-sharing"), "off");
-      await badge.click();
-      await button(/Read and navigate|读取与导航/).click();
-      await panel.locator("button", { hasText: /PI ↗/ }).waitFor();
       await p.evaluate(() =>
         (
           window as unknown as { switchEditorSession(): Promise<void> }
@@ -377,29 +328,15 @@ test(
       );
       await p.locator('[data-pane-tab^="thing:"]').first().click();
       await p.locator("[data-nvim-editor][data-ready=true]").waitFor();
-      await t.waitFor(async () =>
-        assert.equal(await panel.getAttribute("data-sharing"), "navigate"),
-      );
-    } else {
-      await access.getByText(/Sharing requires|仅限会话/).waitFor();
-      await p.keyboard.press("Escape");
     }
-    await access.waitFor({ state: "hidden" });
     await button(/Editor settings|编辑器设置/).click();
     await p.getByLabel(/Match Pi Roam|跟随 Pi Roam/).uncheck();
     await p.getByLabel(/Match Pi Roam|跟随 Pi Roam/).check();
     await button(/Detach|断开/).click();
     await open.click();
     await ready();
-    assert.equal(await panel.getAttribute("data-sharing"), "off");
     await p.keyboard.type("A!");
     await p.keyboard.press("Escape");
-    if (session) {
-      await badge.click();
-      await button(/^Read only$|^仅读取$/).click();
-      await access.waitFor({ state: "hidden" });
-      assert.equal(await panel.getAttribute("data-sharing"), "read");
-    }
     await p.reload();
     if (session) {
       await p.locator('[data-pane-tab^="thing:"]').first().click();
@@ -407,7 +344,6 @@ test(
     await p.locator("[data-nvim-editor][data-ready=true]").waitFor();
     await panel.locator("canvas").click({ position: { x: 8, y: 8 } });
     await ready();
-    assert.equal(await panel.getAttribute("data-sharing"), "off");
     await p.keyboard.type(":q"); // Unsaved buffer: Neovim refuses, the tab stays.
     await p.keyboard.press("Enter");
     await p.keyboard.type(

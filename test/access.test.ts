@@ -1,29 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decodeRequest, invokeShared, type Grant } from "../src/access.ts";
-import { parse } from "../src/protocol.ts";
 
-test("owner messages cannot select a session; agent requests cannot set capabilities or arbitrary RPCs", () => {
-  assert.deepEqual(
-    parse('{"type":"sharing","mode":"read","session":"other"}'),
-    { type: "sharing", mode: "read" },
-  );
-  assert.equal(parse('{"type":"sharing","mode":"write"}'), null);
-  assert.deepEqual(decodeRequest({ tool: "context", lua: "quit" }, "read"), {
+test("agent requests cannot set capabilities or arbitrary RPCs", () => {
+  assert.deepEqual(decodeRequest({ tool: "context", lua: "quit" }), {
     tool: "context",
   });
-  for (const tool of ["open", "jump", "highlight", "quickfix"])
-    assert.throws(
-      () => decodeRequest({ tool, mode: "navigate" }, "read"),
-      /disabled/,
-    );
   for (const args of [
     { tool: "exec" },
     { tool: "jump", line: 1.5 },
     { tool: "buffer", start: -1 },
     { tool: "quickfix", items: [{ text: "x\n", line: 1 }] },
   ])
-    assert.throws(() => decodeRequest(args, "navigate"));
+    assert.throws(() => decodeRequest(args));
 });
 
 test("grants do not follow other sessions, disconnected owners or replacement sockets", async () => {
@@ -32,7 +21,6 @@ test("grants do not follow other sessions, disconnected owners or replacement so
     calls = 0;
   const grant: Grant = {
     workspace: "here",
-    mode: "read",
     active: () => active,
     invoke: async () => {
       calls++;

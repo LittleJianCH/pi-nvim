@@ -5,7 +5,6 @@ import {
   useAction,
   useLinks,
   useMessages,
-  useWorkspace,
   type ThingViewProps,
 } from "@earendil-works/pi-roam/v1/web";
 import {
@@ -22,7 +21,7 @@ import { EditorClient } from "./src/editor-client.ts";
 import { bindInput } from "./src/input.ts";
 import { OverlayState } from "./src/overlay-state.ts";
 import { Overlays } from "./src/overlays.tsx";
-import { PROTOCOL_LIMITS, type Options, type Sharing } from "./src/protocol.ts";
+import { PROTOCOL_LIMITS, type Options } from "./src/protocol.ts";
 import { Renderer } from "./src/renderer.ts";
 import type { EditorStatus } from "./src/status.ts";
 import { Statusline } from "./src/statusline.tsx";
@@ -90,22 +89,6 @@ function load<T>(key: string, initial: T): T {
   } catch {
     return initial;
   }
-}
-
-// Page memory only, never local/session storage. A reload or another window
-// cannot resume sharing. The server holds the mode, not the browser.
-const parked = new Map<string, string>();
-
-function SessionName({ workspace }: Pick<Props, "workspace">) {
-  const place = useWorkspace(workspace, ["info"] as const);
-  const { t } = useMessages(messages);
-  if (place.kind !== "ready") return null;
-  const name = place.held.data.info.name;
-  return (
-    <small title={name}>
-      {t("session")}: {name}
-    </small>
-  );
 }
 
 function ConfigSync({
@@ -384,30 +367,17 @@ function Workbench({ held, thing, workspace }: Props) {
   const [overlays, setOverlays] = useState(() => new OverlayState());
   const [cell, setCell] = useState({ cellWidth: 8, cellHeight: 21 });
   const [metadata, setMetadata] = useState<EditorStatus>();
-  const [canShare, setCanShare] = useState(false);
-  const [sharing, setSharing] = useState<Sharing>("off");
-  const [conflict, setConflict] = useState(false);
-  const share = useRef<(mode: Sharing) => void>(() => {});
-  const [panel, setPanel] = useState<"settings" | "agent" | "machine" | null>(
-    null,
-  );
+  const [panel, setPanel] = useState<"settings" | "machine" | null>(null);
   const settings = panel === "settings";
-  const agent = panel === "agent";
-  const accessLabel = `${t("agent")}: ${t(sharing)}`;
   const machineOpen = panel === "machine";
   const machineButton = useRef<HTMLButtonElement>(null);
   const machinePanel = useRef<HTMLDivElement>(null);
-  const agentButton = useRef<HTMLButtonElement>(null);
-  const accessPanel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!agent && !machineOpen) return;
-    const button = agent ? agentButton : machineButton;
-    const menu = agent ? accessPanel : machinePanel;
-    if (machineOpen) menu.current?.focus({ preventScroll: true });
-    menu.current
-      ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
-      ?.focus({ preventScroll: true });
+    if (!machineOpen) return;
+    const button = machineButton;
+    const menu = machinePanel;
+    menu.current?.focus({ preventScroll: true });
     const dismiss = (event: Event) => {
       if (
         event.target instanceof Node &&
@@ -436,7 +406,7 @@ function Workbench({ held, thing, workspace }: Props) {
       document.removeEventListener("keydown", tabOut, true);
       document.removeEventListener("focusin", dismiss, true);
     };
-  }, [agent, machineOpen]);
+  }, [machineOpen]);
 
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState("");
@@ -505,9 +475,6 @@ function Workbench({ held, thing, workspace }: Props) {
 
   useEffect(() => {
     if (!granted || !target) return;
-    setSharing("off");
-    setCanShare(false);
-    setConflict(false);
     const el = host.current!;
     const grid = canvas.current!;
     const text = area.current!;
@@ -526,10 +493,6 @@ function Workbench({ held, thing, workspace }: Props) {
     }
     document.addEventListener("focus", takeFocus, true);
 
-    const binding = `${workspace}:${thing}`;
-    const restoreToken = target.resume ? parked.get(binding) : undefined;
-    parked.delete(binding);
-
     let overlay: OverlayState;
     let noticeTimer: number | undefined;
     let nativeBar: boolean | undefined;
@@ -544,7 +507,7 @@ function Workbench({ held, thing, workspace }: Props) {
     });
 
     const client = new EditorClient(
-      { resume: target.resume, restoreToken },
+      { resume: target.resume },
       {
         connectUrl: async (resume) => {
           const { machine, cwd, binary, clean, synced } = target;
@@ -572,7 +535,7 @@ function Workbench({ held, thing, workspace }: Props) {
         getCommandLine: () => overlay.getSnapshot().commands.at(-1),
         onAttempt: (retrying) =>
           setStatus(t(retrying ? "retry" : "connecting")),
-        onReady: (readyOptions, shareable) => {
+        onReady: (readyOptions) => {
           lines = columns = 0;
           sentTheme = undefined;
           syncTheme();
@@ -580,7 +543,6 @@ function Workbench({ held, thing, workspace }: Props) {
           syncBar();
           setStatus("");
           setOptions(readyOptions);
-          setCanShare(shareable);
           localStorage.setItem(key, JSON.stringify(readyOptions));
           sessionStorage.setItem(key, "open");
           resize();
@@ -619,15 +581,6 @@ function Workbench({ held, thing, workspace }: Props) {
         onStatusline: (value) => {
           if (nativeBar) setMetadata(value);
         },
-        onEligibility: (shareable) => {
-          setCanShare(shareable);
-          if (!shareable) setSharing("off");
-        },
-        onSharing: (mode, hasConflict) => {
-          setSharing(mode);
-          setConflict(hasConflict);
-          if (!hasConflict && accessPanel.current) closePanel();
-        },
         onPromptResult: (result) => {
           setNotice(t(result));
           window.clearTimeout(noticeTimer);
@@ -635,10 +588,6 @@ function Workbench({ held, thing, workspace }: Props) {
             () => setNotice(""),
             result === "promptSent" ? 2000 : 4500,
           );
-        },
-        onDisconnected: () => {
-          setCanShare(false);
-          setSharing("off");
         },
         onEnd: (reason, cleanExit, wasReady) => {
           sessionStorage.removeItem(key);
@@ -672,8 +621,6 @@ function Workbench({ held, thing, workspace }: Props) {
     grid.addEventListener("focus", checkDisk);
     text.addEventListener("focus", checkDisk);
     window.addEventListener("focus", checkDisk);
-
-    share.current = (mode) => client.setSharing(mode);
 
     const stopTheme = watchTheme(el, (value) => {
       scheme = value;
@@ -750,9 +697,7 @@ function Workbench({ held, thing, workspace }: Props) {
     return () => {
       window.clearTimeout(noticeTimer);
       setNotice("");
-      share.current = () => {};
-      const token = client.dispose(!!sessionStorage.getItem(key));
-      if (token) parked.set(binding, token);
+      client.dispose();
       grid.removeEventListener("focus", checkDisk);
       text.removeEventListener("focus", checkDisk);
       window.removeEventListener("focus", checkDisk);
@@ -817,7 +762,6 @@ function Workbench({ held, thing, workspace }: Props) {
           if (!e.repeat) syncConfig.current();
         }
       }}
-      data-sharing={sharing}
       data-statusline={!!(target && font.nativeBar && metadata)}
       data-ready={!!target && !status}
       data-main-foot={target ? "" : undefined}
@@ -892,59 +836,6 @@ function Workbench({ held, thing, workspace }: Props) {
           )}
           {(status || notice) && (
             <output className={styles.status}>{status || notice}</output>
-          )}
-          <button
-            ref={agentButton}
-            className={`${styles.chip} ${styles.badge}`}
-            aria-label={accessLabel}
-            title={accessLabel}
-            aria-expanded={agent}
-            aria-haspopup="dialog"
-            onClick={() => (agent ? closePanel() : setPanel("agent"))}
-            onKeyDown={(e) => {
-              if (agent && e.key === "Escape") closePanel();
-            }}
-          >
-            PI{sharing === "navigate" ? " ↗" : ""}
-          </button>
-          {agent && (
-            <div
-              ref={accessPanel}
-              role="dialog"
-              aria-label={t("agent")}
-              className={`${styles.settings} ${styles.access}`}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Escape") closePanel();
-              }}
-            >
-              <strong>{t("agent")}</strong>
-              {canShare ? (
-                <>
-                  <SessionName workspace={workspace} />
-                  {(["off", "read", "navigate"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      aria-pressed={sharing === mode}
-                      onClick={() =>
-                        sharing === mode ? closePanel() : share.current(mode)
-                      }
-                    >
-                      <span aria-hidden="true">
-                        {sharing === mode ? "✓" : ""}
-                      </span>
-                      {t(mode)}
-                    </button>
-                  ))}
-                  {conflict && <p role="alert">{t("conflict")}</p>}
-                  <p>{t("notice")}</p>
-                  <small title={options.cwd}>{options.cwd}</small>
-                  {preferences}
-                </>
-              ) : (
-                <p>{t("outside")}</p>
-              )}
-            </div>
           )}
           <button
             aria-label={t("settings")}

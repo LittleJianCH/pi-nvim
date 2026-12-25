@@ -44,14 +44,6 @@ export function sendFrame(socket: WebSocketHandle, data: Frame): void {
 export class EditorSession {
   private readonly engine: SessionEngine;
   private socket?: WebSocketHandle;
-  // Only the next attachment to this process may present a one-use page token.
-  // Parking revokes the live grant; this record cannot serve agent requests.
-  private parked?: {
-    token: string;
-    workspace: WorkspaceId;
-    signIn: string;
-    mode: Grant["mode"];
-  };
   private queue = Promise.resolve();
   private ended = false;
   readonly options: Options;
@@ -80,7 +72,6 @@ export class EditorSession {
   end(reason: string, cleanExit = false): void {
     if (this.ended) return;
     this.ended = true;
-    this.parked = undefined;
     this.remove();
     if (this.socket) {
       sendFrame(this.socket, { type: "end", reason, cleanExit });
@@ -94,23 +85,10 @@ export class EditorSession {
     socket: WebSocketHandle,
     ticket: Ticket,
     grants: Map<string, Grant>,
-    canShare: () => boolean,
     deliver: (text: string, signal: AbortSignal) => Promise<void>,
   ): void {
     const { thing, workspace } = ticket;
-    let previous =
-      ticket.resume &&
-      canShare() &&
-      this.parked?.workspace === workspace &&
-      this.parked.signIn === ticket.signIn
-        ? this.parked
-        : undefined;
-    this.parked = undefined;
     let own: Grant | undefined;
-    const revoke = () => {
-      if (own && grants.get(thing) === own) grants.delete(thing);
-      own = undefined;
-    };
     this.socket?.close(4001, "Opened in another view");
     this.socket = socket;
     let ready = false;
@@ -155,7 +133,7 @@ export class EditorSession {
     };
     socket.once("close", () => {
       sending?.abort();
-      revoke();
+      if (own && grants.get(thing) === own) grants.delete(thing);
       if (this.socket !== socket) return;
       this.socket = undefined;
       run(() => this.engine.detach());
@@ -185,64 +163,6 @@ export class EditorSession {
             };
             this.engine.input({ type: "keys", keys: "<CR>" });
             return;
-          case "park":
-            sending?.abort();
-            if (own?.active())
-              this.parked = {
-                token: msg.token,
-                mode: own.mode,
-                workspace,
-                signIn: ticket.signIn,
-              };
-            revoke();
-            ready = false;
-            return;
-          case "sharing":
-          case "restore": {
-            const mode =
-              msg.type === "sharing"
-                ? msg.mode
-                : previous?.token === msg.token
-                  ? previous.mode
-                  : "off";
-            previous = undefined;
-            revoke();
-            if (mode !== "off" && canShare()) {
-              const other = grants.get(thing);
-              if (other?.active()) {
-                sendFrame(socket, {
-                  type: "sharing",
-                  mode: "off",
-                  conflict: true,
-                });
-                return;
-              }
-              own = {
-                workspace,
-                machine: this.options.machine,
-                machineName: this.options.label,
-                mode,
-                revoke,
-                active: () =>
-                  canShare() &&
-                  this.socket === socket &&
-                  socket.readyState === socket.OPEN,
-                invoke: (request, authorized) =>
-                  this.engine.bridge(request, authorized).then((result) =>
-                    this.options.machine && result && typeof result === "object"
-                      ? {
-                          ...result,
-                          machine: this.options.machine,
-                          machineName: this.options.label,
-                        }
-                      : result,
-                  ),
-              };
-              grants.set(thing, own);
-            }
-            sendFrame(socket, { type: "sharing", mode: own?.mode ?? "off" });
-            return;
-          }
           default:
             this.engine.input(msg);
         }
@@ -266,10 +186,29 @@ export class EditorSession {
       );
       if (this.socket !== socket || this.ended) return;
       ready = true;
+      // Agent permissions are checked by the server on every bridge request.
+      if (ticket.direct && active()) {
+        own = {
+          workspace,
+          machine: this.options.machine,
+          machineName: this.options.label,
+          active,
+          invoke: (request, authorized) =>
+            this.engine.bridge(request, authorized).then((result) =>
+              this.options.machine && result && typeof result === "object"
+                ? {
+                    ...result,
+                    machine: this.options.machine,
+                    machineName: this.options.label,
+                  }
+                : result,
+            ),
+        };
+        grants.set(thing, own);
+      }
       sendFrame(socket, {
         type: "ready",
         options: this.options,
-        canShare: canShare(),
       });
     });
   }

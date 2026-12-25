@@ -1,5 +1,4 @@
 import type { EditorStatus } from "./status.ts";
-export type Sharing = "off" | "read" | "navigate";
 export type Input =
   | { type: "keys"; keys: string }
   | { type: "paste"; text: string }
@@ -33,10 +32,8 @@ export type PromptResult =
   | "promptBusy";
 export type Frame =
   | { type: "promptResult"; result: PromptResult }
-  | { type: "eligibility"; canShare: boolean }
   | { type: "statusline"; value: EditorStatus }
-  | { type: "ready"; options: Options; canShare: boolean }
-  | { type: "sharing"; mode: Sharing; conflict?: boolean }
+  | { type: "ready"; options: Options }
   | { type: "redraw"; events: unknown[] }
   | { type: "end"; reason: string; cleanExit: boolean };
 export const PROTOCOL_LIMITS = {
@@ -49,12 +46,7 @@ export const PROTOCOL_LIMITS = {
   maxRows: 300,
 } as const;
 
-export type ClientMessage =
-  | Request
-  | { type: "promptEnter"; line: string }
-  | { type: "sharing"; mode: Sharing }
-  | { type: "park"; token: string }
-  | { type: "restore"; token: string };
+export type ClientMessage = Request | { type: "promptEnter"; line: string };
 
 function within(value: unknown, max: number, min = 0): value is number {
   return (
@@ -74,15 +66,6 @@ export function parse(input: string): ClientMessage | null {
     return null;
   }
   switch (m?.type) {
-    case "park":
-    case "restore":
-      if (typeof m.token === "string" && /^[a-f0-9]{64}$/.test(m.token))
-        return { type: m.type, token: m.token };
-      break;
-    case "sharing":
-      if (m.mode === "off" || m.mode === "read" || m.mode === "navigate")
-        return { type: "sharing", mode: m.mode };
-      break;
     case "theme":
       if (m.mode === "light" || m.mode === "dark" || m.mode === "native")
         return { type: "theme", mode: m.mode };

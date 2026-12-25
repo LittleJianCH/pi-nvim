@@ -81,12 +81,12 @@ function run(
     const [one, other] = await sharedEditors(ctx, editor);
     if (!one)
       throw forbidden(
-        "No matching Neovim editor shared in this session. Ask the owner to open and share it here.",
+        "No matching Neovim editor open in this session. Ask the owner to open it here.",
       );
     if (other)
       throw invalid(
         "args",
-        "Multiple shared editors: choose an editor ID from editors({}).",
+        "Multiple open editors: choose an editor ID from editors({}).",
       );
     const { result } = await one.agent.bridge(
       { request: JSON.stringify(request) },
@@ -130,7 +130,7 @@ export function editorTools() {
   return [
     defineTool({
       name: "editors",
-      description: "List Neovim editors currently shared in this session.",
+      description: "List Neovim editors currently open in this session.",
       parameters: obj({}),
       structuredOutputSchema: obj({
         editors: arr(
