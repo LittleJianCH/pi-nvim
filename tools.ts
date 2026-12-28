@@ -206,7 +206,7 @@ export function editorTools() {
     defineTool({
       name: "open",
       description:
-        "Open an existing file (up to 8 MiB) inside the editor root, optionally at a position.",
+        "Open an existing regular file (up to 8 MiB), optionally at a position. Paths may be absolute or relative to the editor startup directory.",
       parameters: obj({
         editor,
         path: str({ min: 1, max: BRIDGE_LIMITS.maxPathChars }),

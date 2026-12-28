@@ -1,4 +1,4 @@
-local root, r, deadline, remote, file_pane = ...
+local r, deadline, remote, file_pane = ...
 local api, uv, fn = vim.api, vim.uv, vim.fn
 local embedded = require('pinvim.embedded')
 local selection = embedded.selection
@@ -16,24 +16,18 @@ local MAX_QUICKFIX_TEXT_BYTES = 1024
 local sec, usec = uv.gettimeofday()
 assert(sec * 1000 + usec / 1000 < deadline, 'Expired bridge request')
 
-local prefix = root == '/' and '/' or root .. '/'
-
-local function inside(path)
-  return path and (path == root or path:sub(1, #prefix) == prefix)
-end
-
 local function is_valid_file(path, allow_new)
-  if #path > MAX_PATH_BYTES or path:find('%c') or not inside(path) then
+  if #path > MAX_PATH_BYTES or path:find('%c') or path:sub(1, 1) ~= '/' then
     return false
   end
   local real = uv.fs_realpath(path)
   if real then
     local stat = uv.fs_stat(real)
-    return inside(real) and stat and stat.type == 'file'
+    return stat and stat.type == 'file'
   end
   -- New buffers may not yet exist. Do not treat dangling links as new.
   local _, _, code = uv.fs_lstat(path)
-  return allow_new and code == 'ENOENT' and inside(uv.fs_realpath(vim.fs.dirname(path)))
+  return allow_new and code == 'ENOENT' and uv.fs_realpath(vim.fs.dirname(path)) ~= nil
 end
 
 local function is_allowed_buffer(b)
@@ -67,7 +61,7 @@ local function require_buffer(bufnr)
   local b = bufnr and positive(bufnr) or api.nvim_get_current_buf()
   assert(
     is_allowed_buffer(b) and api.nvim_buf_is_loaded(b),
-    'Expected a loaded normal listed buffer within editor root'
+    'Expected a loaded normal listed buffer'
   )
   return b
 end
@@ -300,14 +294,11 @@ function handlers.open()
   local line = positive(r.line or 1)
   local column = positive(r.column or 1)
   local path = r.path
-  assert(inside(path) and not path:find('%c'), 'Invalid file path')
+  assert(path:sub(1, 1) == '/' and not path:find('%c'), 'Invalid file path')
   if remote then
     path = assert(uv.fs_realpath(path), 'Cannot resolve file')
   end
-  assert(
-    is_valid_file(path, false) and uv.fs_realpath(path) == path,
-    'Expected a file within editor root'
-  )
+  assert(is_valid_file(path, false) and uv.fs_realpath(path) == path, 'Expected a file')
   assert(uv.fs_stat(path).size <= MAX_OPEN_BYTES, 'File too large')
   assert(
     vim.bo[b].bufhidden == '' or vim.bo[b].bufhidden == 'hide',

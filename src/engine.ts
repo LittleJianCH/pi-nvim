@@ -194,7 +194,6 @@ export class Engine {
       "nvim_exec_lua",
       callLua(
         "agent",
-        this.root,
         prepared,
         Date.now() + this.clockOffset + 10000,
         this.remote,

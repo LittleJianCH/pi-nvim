@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep, posix } from "node:path";
+import { resolve, posix } from "node:path";
 
 export const BRIDGE_LIMITS = {
   maxLuaChars: 8192,
@@ -22,13 +22,7 @@ export type BridgeRequest =
       items: { line: number; column?: number; text: string }[];
     };
 
-// Normalize paths before sending them. Lua verifies containment again at
-// point of use, including when resolving buffers opened by the human.
-function checkInside(root: string, path: string) {
-  const rel = relative(root, path);
-  if (isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`))
-    throw new Error("File outside editor root");
-}
+// The startup directory anchors relative paths, not file access.
 export async function prepareBridge(
   root: string,
   request: BridgeRequest,
@@ -37,19 +31,11 @@ export async function prepareBridge(
   if (request.tool !== "open") return request;
   if (!request.path || /[\x00-\x1f]/.test(request.path))
     throw new Error("Invalid file path");
-  if (remote) {
-    // Only lexical checks here. Resolve links and inspect the file on target.
-    const path = posix.resolve(root, request.path);
-    if (!path.startsWith(root === "/" ? "/" : `${root}/`))
-      throw new Error("File outside editor root");
-    return { ...request, path };
-  }
+  if (remote) return { ...request, path: posix.resolve(root, request.path) };
   const candidate = resolve(root, request.path);
-  checkInside(root, candidate);
   const path = await realpath(candidate).catch(() => {
     throw new Error("Cannot resolve file");
   });
-  checkInside(root, path);
   const info = await stat(path);
   if (
     /[\x00-\x1f]/.test(path) ||

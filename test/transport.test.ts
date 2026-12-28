@@ -94,7 +94,12 @@ vim.fn.writefile({vim.env.NVIM_APPNAME}, 'loaded')`,
     await t.waitFor(() =>
       assert.equal(readFileSync(join(base, "loaded"), "utf8"), "pi-nvim\n"),
     );
-    for (const path of ["../outside", "escape", "file.txt\nquit", "."])
+    for (const target of ["../outside", "escape", join(base, "outside")])
+      assert.partialDeepStrictEqual(
+        await engine.bridge({ tool: "open", path: target }),
+        { path: join(base, "outside") },
+      );
+    for (const path of ["file.txt\nquit", "."])
       await assert.rejects(engine.bridge({ tool: "open", path }));
     assert.partialDeepStrictEqual(
       await engine.bridge({ tool: "open", path: "alias" }),

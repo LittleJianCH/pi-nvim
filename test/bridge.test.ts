@@ -115,21 +115,14 @@ test(
 );
 
 test(
-  "bridge enforces startup root, normal buffers and safe modes",
+  "bridge allows external files but requires normal buffers and safe modes",
   config,
   async (t) => {
     const { cwd, base, bridge, keys } = await setup(t);
     const outside = join(base, "outside");
     writeFileSync(outside, "secret");
     symlinkSync(outside, join(cwd, "link"));
-    for (const path of [
-      ".",
-      "link",
-      "../outside",
-      outside,
-      "missing",
-      "a\nquit",
-    ])
+    for (const path of [".", "missing", "a\nquit"])
       await assert.rejects(bridge({ tool: "open", path }));
     keys(":file new.txt<CR>ihello");
     await t.waitFor(async () =>
@@ -149,14 +142,20 @@ test(
     keys(":set buftype= | cd .. | edit! outside<CR>");
     await t.waitFor(async () =>
       assert.partialDeepStrictEqual(await bridge({ tool: "buffers" }), {
-        buffers: [{ path: join(cwd, "new.txt") }],
+        buffers: [{ path: join(cwd, "new.txt") }, { path: outside }],
       }),
     );
-    await assert.rejects(bridge({ tool: "context" }), /within editor root/);
-    assert.doesNotMatch(
-      JSON.stringify(await bridge({ tool: "buffers" })),
-      /outside/,
+    keys("A!<Esc>");
+    await t.waitFor(async () =>
+      assert.partialDeepStrictEqual(await bridge({ tool: "buffer" }), {
+        lines: ["secret!"],
+      }),
     );
+    for (const path of [outside, "../outside", "link"])
+      assert.partialDeepStrictEqual(await bridge({ tool: "open", path }), {
+        path: outside,
+        modified: true,
+      });
   },
 );
 
