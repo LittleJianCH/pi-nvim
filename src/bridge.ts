@@ -2,6 +2,7 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep, posix } from "node:path";
 
 export const BRIDGE_LIMITS = {
+  maxLuaChars: 8192,
   maxIndex: 2147483647,
   maxPathChars: 4096,
   maxOpenFileBytes: 8 * 1024 * 1024,
@@ -11,6 +12,7 @@ export const BRIDGE_LIMITS = {
 
 /** One-based inclusive line numbers and one-based byte columns. */
 export type BridgeRequest =
+  | { tool: "lua"; code: string }
   | { tool: "context" | "selection" | "buffers" | "diagnostics" | "diff" }
   | { tool: "buffer"; start?: number; end?: number; buffer?: number }
   | { tool: "jump" | "highlight"; line: number; column?: number; end?: number }

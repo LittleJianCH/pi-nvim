@@ -189,7 +189,7 @@ export class Engine {
     const prepared = await prepareBridge(this.root, request, this.remote);
     if (!authorized()) throw new Error("Editor access revoked");
     if (this.pending.size >= 32) throw new Error("Editor busy");
-    return this.request(
+    const result = await this.request(
       "nvim_exec_lua",
       callLua(
         "agent",
@@ -199,6 +199,8 @@ export class Engine {
         this.remote,
       ),
     );
+    if (request.tool !== "lua") return result;
+    return JSON.parse((result as { json: string }).json);
   }
 
   private request(method: string, args: unknown[]): Promise<unknown> {

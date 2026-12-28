@@ -192,6 +192,18 @@ export function editorTools() {
       "Move the cursor and briefly highlight a line or range in the current buffer.",
     ),
     defineTool({
+      name: "lua",
+      description:
+        "Run Lua with full Neovim process privileges in the connected editor. Use vim.api or vim.cmd for splits, edits and other operations. Return one JSON-compatible value (up to 64 KiB) as {value}. Do not retry side effects on timeout.",
+      parameters: obj({
+        editor,
+        code: str({ min: 1, max: BRIDGE_LIMITS.maxLuaChars }),
+      }),
+      structuredOutputSchema: map(unknown()),
+      execute: ({ editor, code }, _api, context) =>
+        run(context, editor, { tool: "lua", code }),
+    }),
+    defineTool({
       name: "open",
       description:
         "Open an existing file (up to 8 MiB) inside the editor root, optionally at a position.",

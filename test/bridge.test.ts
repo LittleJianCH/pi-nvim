@@ -209,3 +209,24 @@ test(
     );
   },
 );
+
+test("agent Lua edits and splits the connected Neovim", config, async (t) => {
+  const { cwd, bridge } = await setup(t);
+  const lua = (code: string) => bridge({ tool: "lua", code });
+  writeFileSync(join(cwd, "main.go"), "package main\n");
+  writeFileSync(join(cwd, "go.mod"), "module test\n");
+  await bridge({ tool: "open", path: "main.go" });
+  assert.deepEqual(await lua("vim.api.nvim_set_current_line('changed')"), {
+    value: null,
+  });
+  assert.deepEqual(
+    await lua(`
+      vim.cmd.vsplit({args={'go.mod'}, mods={split='rightbelow'}})
+      return {layout=vim.fn.winlayout()[1], right=vim.fn.expand('%:t'), left=vim.fn.getbufline('main.go', 1)[1]}
+    `),
+    { value: { layout: "row", right: "go.mod", left: "changed" } },
+  );
+  await assert.rejects(lua("error('test failure')"), /test failure/);
+  await assert.rejects(lua("return string.rep('x', 65537)"), /too large/);
+  assert.deepEqual(await lua("return false"), { value: false });
+});

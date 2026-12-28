@@ -63,17 +63,19 @@ defaults delete com.earendil.pi-roam ApplePressAndHoldEnabled
 
 ## 与会话 Agent 协作
 
+**仅在可信会话中连接。** 已有 `agent` 权限的同会话 Agent 无需另行确认即可在编辑器内执行任意 Lua，能以 Neovim 进程的身份读写文件、执行系统命令，包括在远程机器上。下述导航工具的限制不适用于 `lua`。
+
 1. **在目标会话内**新建 Neovim 条目。选择项目目录启动，避免使用范围过大的家目录。项目或上级工作区继承的编辑器不可共享。Agent 需有此条目的 `agent` 权限（默认 Editor 及以上）。
 2. 编辑器连接就绪后，同会话中有权限的 Agent 即可读取和导航，无需额外授权。**读取范围不只限于选区**：包括未命名缓冲区、启动目录下普通的已列出缓冲区、未保存内容、诊断和磁盘差异。仅按工具调用读取，返回的内容可能进入模型上下文和聊天历史。请避免在此编辑器中打开敏感信息。
 3. 用 `v`、`V` 或 `Ctrl-V` 选中代码，保持选区，直接在同一会话问「我现在选中的代码是什么？」。无需保存或复制。没有活动选区时不会拿上次选区代替。
 4. Agent 可以打开启动目录内的现有普通文件、移动光标、短暂高亮和新建当前文件的 quickfix 列表。仅 Normal 模式可用。打开文件会跳过切换时的自动命令和 modeline，因此文件类型或 LSP 可能不会自动启动。
 5. 切换标签时，连接仍在的编辑器继续可用。断开连接或卸载视图后，Agent 无法再通过插件访问该编辑器；连接恢复后自动可用。断开不会清除已返回的结果。
 
-工具命名空间 `pinvim__editor__editor`：`editors` 列出已连接的编辑器，有多个时需通过 `editor` 指定条目 ID。`context`、`selection`、`buffers`、`buffer`、`diagnostics`、`diff` 为读取工具，`open`、`jump`、`highlight`、`quickfix` 为导航工具。行号和 UTF-8 字节列从 1 开始，结束行包含在内。每次读取缓冲区最多 500 行、64 KiB；选区过大时拒绝读取。`diff` 比较当前缓冲区和磁盘文本，不是 Git diff。建议使用 Neovim 0.13。
+工具命名空间 `pinvim__editor__editor`：`lua({code})` 执行 Lua（最多 8192 字符），返回 `{value}`（JSON 最多 64 KiB，无返回值时为 `null`）。`editors` 列出已连接的编辑器，有多个时需通过 `editor` 指定条目 ID。`context`、`selection`、`buffers`、`buffer`、`diagnostics`、`diff` 为读取工具，`open`、`jump`、`highlight`、`quickfix` 为导航工具。行号和 UTF-8 字节列从 1 开始，结束行包含在内。每次读取缓冲区最多 500 行、64 KiB；选区过大时拒绝读取。`diff` 比较当前缓冲区和磁盘文本，不是 Git diff。建议使用 Neovim 0.13。
 
 ## 权限与限制
 
-Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录的 Pi 所有者并具备条目 Admin 权限的人连接。不要运行不可信的可执行文件、项目配置或插件。会话 Machine 模式通过 Pi Roam Worker 运行 `nvim --embed`，不自行管理 SSH，也不复制项目文件。当前面向 POSIX 目标。Agent 连接不暴露任意命令、按键、Lua 或 RPC，也不拦截其他工具写盘。
+Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录的 Pi 所有者并具备条目 Admin 权限的人连接。不要运行不可信的可执行文件、项目配置或插件。会话 Machine 模式通过 Pi Roam Worker 运行 `nvim --embed`，不自行管理 SSH，也不复制项目文件。当前面向 POSIX 目标。`lua` 可直接调用 `vim.api`、`vim.cmd` 和系统命令。断开连接不会终止已启动的任务或撤销修改。
 
 使用 `ext_linegrid`、`ext_cmdline` 和 `ext_popupmenu`。标准补全列表为键盘操作，尚未支持鼠标点选。浏览器保留快捷键可能无法转发；未提供终端图片协议、独立 GUI 多窗口或跨设备剪贴板同步。单次输入帧限制为 1 Mi 个 UTF-16 码元（含 JSON），超限会断开 UI。剪贴板复制依赖 Neovim 自身的 provider。已用 Chrome 自动化验证中文合成提交，原生候选窗位置和不同输入法仍需真机体验。
 

@@ -135,6 +135,19 @@ end
 
 local handlers = {}
 
+-- Full access for agents of the connected session. Serialize before RPC so
+-- unsupported or oversized results fail here rather than in the transport.
+function handlers.lua()
+  local run = assert(loadstring(r.code, '@pi-agent'))
+  local value = run()
+  if value == nil then
+    value = vim.NIL
+  end
+  local json = vim.json.encode({ value = value })
+  assert(#json <= MAX_RESULT_BYTES, 'Lua result too large')
+  return { json = json }
+end
+
 -- Editor scope
 function handlers.buffers()
   local buffers, truncated = collect_bounded(api.nvim_list_bufs(), function(b)

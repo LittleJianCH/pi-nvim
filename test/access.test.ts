@@ -51,3 +51,26 @@ test("grants do not follow other sessions, disconnected owners or replacement so
   grants.set("editor", { ...grant });
   await assert.rejects(late, /revoked/);
 });
+
+test("Lua requests require bounded code and an active same-session grant", async () => {
+  const request = JSON.stringify({ tool: "lua", code: "return 1" });
+  assert.deepEqual(decodeRequest(JSON.parse(request)), JSON.parse(request));
+  for (const code of [undefined, 1, "", "x".repeat(8193)])
+    assert.throws(() => decodeRequest({ tool: "lua", code }));
+  const grants = new Map<string, Grant>([
+    [
+      "editor",
+      {
+        workspace: "here",
+        active: () => true,
+        invoke: async () => 1,
+      },
+    ],
+  ]);
+  await assert.rejects(
+    invokeShared(grants, "editor", "other", request, () => true),
+  );
+  await assert.rejects(
+    invokeShared(grants, "editor", "here", request, () => false),
+  );
+});

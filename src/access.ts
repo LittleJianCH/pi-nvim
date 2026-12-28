@@ -12,8 +12,7 @@ export interface Grant {
   ) => Promise<unknown>;
 }
 
-// Rebuild each request: no model-supplied options, flags or RPC names cross
-// the boundary. Only one-based, bounded byte coordinates are accepted.
+// Validate the bridge protocol. The lua tool itself has full Neovim access.
 function index(value: unknown): number {
   if (
     typeof value !== "number" ||
@@ -45,6 +44,14 @@ export function decodeRequest(m: Record<string, unknown>): BridgeRequest {
       };
   }
   switch (tool) {
+    case "lua":
+      if (
+        typeof m.code === "string" &&
+        m.code.length > 0 &&
+        m.code.length <= BRIDGE_LIMITS.maxLuaChars
+      )
+        return { tool, code: m.code };
+      break;
     case "jump":
     case "highlight":
       return {
