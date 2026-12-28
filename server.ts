@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -240,7 +241,12 @@ export default defineFacet((host) => {
         const current = await target({}, ctx);
         if (!machine || machine !== current.machine)
           throw forbidden("Session machine changed");
-        const link = channel(workspace, machine, current.folder);
+        // A file click can create the editor before the session worker registers.
+        let link = channel(workspace, machine, current.folder);
+        for (let i = 0; !link && i < 30; i++) {
+          await delay(100, undefined, { signal: ctx.abortSignal });
+          link = channel(workspace, machine, current.folder);
+        }
         if (!link)
           throw forbidden(
             "Session worker not connected. Start the session and retry.",

@@ -92,6 +92,7 @@ export class EditorSession {
     this.socket?.close(4001, "Opened in another view");
     this.socket = socket;
     let ready = false;
+    let latestFile = 0;
     let intent: { line: string; expires: number } | undefined;
     let sending: AbortController | undefined;
     const active = () =>
@@ -156,6 +157,30 @@ export class EditorSession {
           return;
         }
         switch (msg.type) {
+          case "openFile": {
+            const reply = (ok: boolean) => {
+              if (active())
+                sendFrame(socket, { type: "fileResult", id: msg.id, ok });
+            };
+            if (!ticket.direct || msg.machine !== this.options.machine)
+              return reply(false);
+            latestFile = msg.id;
+            void this.engine
+              .bridge(
+                {
+                  tool: "open",
+                  path: msg.path,
+                  ...(msg.line !== undefined && { line: msg.line }),
+                },
+                () => active() && latestFile === msg.id,
+                "file-pane",
+              )
+              .then(
+                () => reply(true),
+                () => reply(false),
+              );
+            return;
+          }
           case "promptEnter":
             intent = {
               line: msg.line,

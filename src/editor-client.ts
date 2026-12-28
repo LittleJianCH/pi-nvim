@@ -2,6 +2,7 @@ import { promptIntent } from "./prompt.ts";
 import {
   PROTOCOL_LIMITS,
   type Frame,
+  type OpenFile,
   type Options,
   type PromptResult,
   type Request,
@@ -26,6 +27,7 @@ export interface EditorClientCallbacks {
   onConnected(): void;
   getCommandLine(): { prefix: string; text: string } | undefined;
   onAttempt(retrying: boolean): void;
+  onFileResult?(id: number, ok: boolean): void;
   onReady(options: Options): void;
   onRedraw(events: unknown[]): void;
   onStatusline(value: EditorStatus): void;
@@ -77,7 +79,7 @@ export class EditorClient {
     this.open();
   }
 
-  send(msg: Request): void {
+  send(msg: Request | OpenFile): void {
     if (this.state !== "ready" || this.socket?.readyState !== SOCKET_OPEN)
       return;
     if (msg.type === "keys" && msg.keys === "<CR>") {
@@ -169,6 +171,9 @@ export class EditorClient {
 
   private handleFrame(msg: Frame): void {
     switch (msg.type) {
+      case "fileResult":
+        this.cb.onFileResult?.(msg.id, msg.ok);
+        return;
       case "promptResult":
         this.cb.onPromptResult(msg.result);
         return;

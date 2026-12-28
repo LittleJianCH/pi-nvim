@@ -9,6 +9,24 @@
   overflow: hidden;
   font: var(--semantic-typography-ui-secondary);
 }
+.loading {
+  margin: auto;
+  font: var(--semantic-typography-ui-secondary);
+  color: var(--semantic-color-text-secondary);
+  animation: appear 120ms 150ms backwards;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.editor[data-ready="false"] .screen {
+  opacity: 0;
+  pointer-events: none;
+}
 .recovery {
   margin: auto;
   padding: 16px;

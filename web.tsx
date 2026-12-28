@@ -1,5 +1,6 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
+  plugin,
   SettingsIcon,
   thingPage,
   useAction,
@@ -15,6 +16,17 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import {
+  SessionParts,
+  sidePart,
+} from "@earendil-works/pi-roam/v1/web/transcript";
+import { FileSetting, FileInterceptor } from "./src/roam-files.tsx";
+import {
+  onFileRequested,
+  connectFiles,
+  unavailable,
+  fileResult,
+} from "./src/file-opener.ts";
 import { Editor, messages, view } from "./contract.ts";
 import styles from "./editor.module.css";
 import { EditorClient } from "./src/editor-client.ts";
@@ -44,6 +56,18 @@ function NeovimIcon() {
 }
 
 export default defineFacet((_host, self) => {
+  // Unlike header items, side commands mount in both standalone and embedded
+  // Coding session areas, even before the first editor exists.
+  self.contribute(SessionParts, [
+    sidePart({
+      token: plugin("pinvim.editor").sidePart<undefined>("open-files"),
+      title: messages.message("title"),
+      icon: NeovimIcon,
+      opens: "open",
+      component: FileSetting,
+      commands: FileInterceptor,
+    }),
+  ]);
   thingPage(self, Editor, {
     title: messages.message("title"),
     icon: NeovimIcon,
@@ -294,6 +318,7 @@ function SettingsPanel({
       <strong>{t("settings")}</strong>
       <small title={cwd}>{cwd}</small>
       {preferences}
+      <FileSetting />
       <label>
         {t("nativeBar")}
         <input
@@ -424,6 +449,12 @@ function Workbench({ held, thing, workspace }: Props) {
   const granted = !!(target?.machine ? remote : use);
 
   useEffect(() => {
+    if (!granted) return onFileRequested(thing, () => unavailable(thing));
+    if (!target && !autoOpen)
+      return onFileRequested(thing, () => setAutoOpen(true));
+  }, [thing, granted, target, autoOpen]);
+
+  useEffect(() => {
     if (!autoOpen || !granted || target) return;
     let active = true;
     async function resolveTarget() {
@@ -450,6 +481,7 @@ function Workbench({ held, thing, workspace }: Props) {
     }
     void resolveTarget().catch((error) => {
       if (!active) return;
+      unavailable(thing);
       setStatus(String(error));
       setAutoOpen(false);
     });
@@ -506,6 +538,25 @@ function Workbench({ held, thing, workspace }: Props) {
       text.style.top = `var(--nvim-ime-y, ${y}px)`;
     });
 
+    let disconnectFiles: (() => void) | undefined;
+    let opening: number | undefined;
+    let revealTimer: number | undefined;
+    function reveal() {
+      window.clearTimeout(revealTimer);
+      revealTimer = undefined;
+      renderer.deferPaint(false);
+      setStatus("");
+    }
+    function showWhenReady() {
+      if (
+        revealTimer !== undefined &&
+        opening === undefined &&
+        sentTheme &&
+        renderer.hasFrame(sentTheme)
+      )
+        reveal();
+    }
+
     const client = new EditorClient(
       { resume: target.resume },
       {
@@ -533,19 +584,42 @@ function Workbench({ held, thing, workspace }: Props) {
           setOverlays(overlay);
         },
         getCommandLine: () => overlay.getSnapshot().commands.at(-1),
-        onAttempt: (retrying) =>
-          setStatus(t(retrying ? "retry" : "connecting")),
+        onAttempt: (retrying) => {
+          window.clearTimeout(revealTimer);
+          revealTimer = undefined;
+          opening = undefined;
+          renderer.deferPaint(true);
+          setStatus(t(retrying ? "retry" : "connecting"));
+        },
+        onFileResult: (id, ok) => {
+          fileResult(thing, id, ok);
+          if (opening === id) {
+            opening = undefined;
+            showWhenReady();
+          }
+        },
         onReady: (readyOptions) => {
           lines = columns = 0;
           sentTheme = undefined;
           syncTheme();
           nativeBar = undefined;
           syncBar();
-          setStatus("");
           setOptions(readyOptions);
           localStorage.setItem(key, JSON.stringify(readyOptions));
           sessionStorage.setItem(key, "open");
           resize();
+          // Send palette and geometry before opening a file (which can trigger
+          // costly filetype hooks). Never hide a blocking startup prompt forever.
+          revealTimer = window.setTimeout(reveal, 2000);
+          disconnectFiles?.();
+          disconnectFiles = connectFiles(thing, {
+            machine: readyOptions.machine ?? "",
+            send: (file) => {
+              if (revealTimer !== undefined) opening = file.id;
+              client.send(file);
+            },
+          });
+          showWhenReady();
           // A dedicated editor may restore focus on reload. In split view,
           // never take it from the chat composer or a neighbouring pane.
           if (
@@ -562,6 +636,7 @@ function Workbench({ held, thing, workspace }: Props) {
           const flushed = renderer.redraw(events);
           overlay.redraw(events);
           if (!flushed) return;
+          showWhenReady();
           // Follow Neovim, not guessed mappings. Never reclaim focus from a
           // settings panel, the chat composer or another editor during redraw.
           const commands =
@@ -590,6 +665,9 @@ function Workbench({ held, thing, workspace }: Props) {
           );
         },
         onEnd: (reason, cleanExit, wasReady) => {
+          window.clearTimeout(revealTimer);
+          disconnectFiles?.();
+          unavailable(thing);
           sessionStorage.removeItem(key);
           setStatus(reason);
           setPanel(null);
@@ -695,8 +773,10 @@ function Workbench({ held, thing, workspace }: Props) {
     client.start();
 
     return () => {
+      window.clearTimeout(revealTimer);
       window.clearTimeout(noticeTimer);
       setNotice("");
+      disconnectFiles?.();
       client.dispose();
       grid.removeEventListener("focus", checkDisk);
       text.removeEventListener("focus", checkDisk);
@@ -712,7 +792,8 @@ function Workbench({ held, thing, workspace }: Props) {
   }, [key, target, granted, workspace]);
 
   if (!granted) return <p>{t("denied")}</p>;
-  if (autoOpen) return <p>{t("checking")}</p>;
+  if (autoOpen)
+    return <output className={styles.loading}>{t("checking")}</output>;
 
   const preferences = (
     <StartupPreferences held={held} draft={draft} onChange={changeDraft} />
@@ -834,8 +915,10 @@ function Workbench({ held, thing, workspace }: Props) {
               )}
             </div>
           )}
-          {(status || notice) && (
-            <output className={styles.status}>{status || notice}</output>
+          {status ? (
+            <output className={styles.loading}>{status}</output>
+          ) : (
+            notice && <output className={styles.status}>{notice}</output>
           )}
           <button
             aria-label={t("settings")}

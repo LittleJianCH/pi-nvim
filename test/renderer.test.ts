@@ -241,3 +241,29 @@ test("mode and command line expose only the last complete frame", () => {
   assert.deepEqual(batch(mode("normal")), ["cmdline_normal", "echo"]);
   assert.deepEqual(batch(flush), ["normal", undefined]);
 });
+
+test("cold start skips the default dark frame and paints only the completed theme", () => {
+  const { renderer, draw, rects, text } = fixture();
+  renderer.deferPaint(true);
+  draw(
+    ["grid_resize", [1, 2, 1]],
+    ["default_colors_set", [0xffffff, 0, 0]],
+    ["grid_line", [1, 0, 0, [["X", 0]]]],
+    flush,
+  );
+  assert.equal(renderer.hasFrame("native"), true);
+  assert.equal(renderer.hasFrame("light"), false);
+  assert.equal(rects.length, 0);
+  draw(
+    ["default_colors_set", [0x242424, 0xfcfcfc, 0]],
+    ["grid_line", [1, 0, 0, [["Y", 0]]]],
+  );
+  assert.equal(renderer.hasFrame("light"), false);
+  draw(flush);
+  assert.equal(renderer.hasFrame("light"), true);
+  assert.equal(renderer.hasFrame("dark"), false);
+  assert.equal(rects.length, 0);
+  renderer.deferPaint(false);
+  assert.equal(rects[0]?.[0], "#fcfcfc");
+  assert.equal(text(), "Y");
+});

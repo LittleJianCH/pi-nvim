@@ -16,7 +16,9 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 
 test(
-  "Pi Roam → UI → Neovim → detach → reload → save",
+  process.env.TEST_FILES
+    ? "Pi Roam FileLinks → create, reuse, reconnect, fallback"
+    : "Pi Roam → UI → Neovim → detach → reload → save",
   { timeout: 120000 },
   async (t) => {
     const tmp = mkdtempSync(join(tmpdir(), "pi-nvim-"));
@@ -54,7 +56,8 @@ test(
     ])
       cpSync(f, join(tmp, "plugin", f), { recursive: true });
     const machine = !!process.env.TEST_MACHINE;
-    const session = machine || !!process.env.TEST_SESSION;
+    const files = !!process.env.TEST_FILES;
+    const session = files || machine || !!process.env.TEST_SESSION;
     if (machine) {
       // Both ends of the test use the same temporary XDG root. Don't read or
       // write real configuration even if the test Pi filters its environment.
@@ -105,6 +108,24 @@ test(
         `binary: ${JSON.stringify(testRecovery ? join(tmp, "missing-nvim") : nvim)}, clean: ${!testRecovery}`,
       ),
     );
+    if (files) {
+      const root = realpathSync(tmp);
+      const names = ["first.ts", "second.lua", "native.txt", "fallback.txt"];
+      for (const name of names)
+        writeFileSync(join(root, name), "one\ntwo\nthree\n");
+      const fixture = `import {FileLinks,useFileLink} from '@earendil-works/pi-roam/v1/web/files';
+        function TestLinks(){return <>${names.map((name) => `<TestLink path={${JSON.stringify(join(root, name))}}/>`).join("")}</>}
+        function TestLink({path}){const link=useFileLink(path);return link?<button onClick={()=>link(2)}>{path.split('/').pop()}</button>:null}`;
+      writeFileSync(
+        entry,
+        fixture +
+          "\n" +
+          readFileSync(entry, "utf8").replace(
+            "commands: FileInterceptor,",
+            "commands: props => <><FileInterceptor {...props}/><FileLinks session={props.session}><TestLinks/></FileLinks></>,",
+          ),
+      );
+    }
     run("plugin", "install", join(tmp, "plugin"), "--yes");
     const browser = await chromium.launch({ channel: "chrome" });
     t.after(() => browser.close());
@@ -113,7 +134,8 @@ test(
     const button = (name: RegExp) => p.getByRole("button", { name });
     const errors: string[] = [];
     p.on("pageerror", (error) => errors.push(error.message));
-    if (session) await p.emulateMedia({ colorScheme: "dark" });
+    if (session)
+      await p.emulateMedia({ colorScheme: files ? "light" : "dark" });
     await p.goto(url);
     await p
       .waitForFunction(() => !!document.querySelector("button"))
@@ -124,11 +146,73 @@ test(
     await p.goto(new URL("/?app=pi.coding.app", url).href);
     if (session) {
       await p.waitForFunction(() => "seedEditorSession" in window);
-      await p.evaluate(() =>
-        (
-          window as unknown as Window & { seedEditorSession(): Promise<void> }
-        ).seedEditorSession(),
+      await p.evaluate(
+        (folder) =>
+          (
+            window as unknown as Window & {
+              seedEditorSession(folder?: string): Promise<void>;
+            }
+          ).seedEditorSession(folder),
+        files ? realpathSync(tmp) : undefined,
       );
+      if (files) {
+        const bar = p.locator("[data-nvim-status]");
+        const click = (name: string) =>
+          p.getByRole("button", { name, exact: true }).click();
+        try {
+          // Record the first visible frame, not the final palette after startup.
+          const firstPaint = p.waitForFunction(() => {
+            const screen = document.querySelector(
+              "[data-nvim-editor] canvas",
+            )?.parentElement;
+            if (
+              !screen?.style.backgroundColor ||
+              getComputedStyle(screen).opacity === "0"
+            )
+              return false;
+            return screen.style.backgroundColor;
+          });
+          await click("first.ts");
+          assert.equal(
+            await (await firstPaint).jsonValue(),
+            "rgb(252, 252, 252)",
+          );
+          await bar.getByText("first.ts").waitFor();
+          await bar.getByText("2:1", { exact: true }).waitFor();
+          await click("second.lua");
+          await bar.getByText("second.lua").waitFor();
+          assert.equal(await p.locator('[data-pane-tab^="thing:"]').count(), 1);
+          assert.equal(await p.locator("[data-files-pane-file]").count(), 0);
+          await button(/Editor settings/).click();
+          await click("Detach");
+          await button(/^Reconnect$/).waitFor();
+          await click("first.ts");
+          await bar.getByText("first.ts").waitFor();
+          await p.locator("[data-nvim-editor] canvas").click();
+          await p.keyboard.type("i");
+          await bar.getByText("INSERT").waitFor();
+          await click("fallback.txt");
+          await p.locator('[data-files-pane-file$="fallback.txt"]').waitFor();
+          await p.locator('[data-pane-tab^="thing:"]').first().click();
+          await p
+            .locator("[data-nvim-editor] textarea")
+            .dispatchEvent("keydown", { key: "Escape" });
+          await bar.getByText("NORMAL").waitFor();
+          await button(/Editor settings/).click();
+          await p.getByLabel(/Open text files in Neovim/).uncheck();
+          await button(/Editor settings/).click();
+          await click("native.txt");
+          await p.locator('[data-files-pane-file$="native.txt"]').waitFor();
+          assert.deepEqual(errors, []);
+        } catch (e) {
+          console.log(
+            errors,
+            (await p.locator("body").innerText()).slice(-800),
+          );
+          throw e;
+        }
+        return;
+      }
       await p.locator("[data-coding-add]").first().click();
       await p.locator("[data-coding-add-new]").click();
     } else {

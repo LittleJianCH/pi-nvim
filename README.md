@@ -41,6 +41,14 @@ defaults delete com.earendil.pi-roam ApplePressAndHoldEnabled
 - 目标需要 Python 3，原子更新依赖 Linux `renameat2` 或 macOS `renamex_np`。先在同一文件系统暂存；仅替换 pi-nvim 管理且内容未变的目录。已有未托管目录或远端修改（包括插件改写锁文件）会拒绝覆盖。请先自行比较、备份和移走冲突目录。更新会移除本次快照中已不存在的受管文件；没有版本历史或反向同步。
 - 限 2,048 个文件、8 MiB 内容。本地 `nvim` 目录可通过符号链接指向配置仓库；同步时只解析一次根目录，不跟随目录内部的符号链接。`$XDG_CONFIG_HOME` 和远端目标目录仍不允许使用符号链接。跳过 `.git`、`.env`、常见密钥文件和 `local.lua` 等。可在配置目录创建 `.pi-nvimignore`，每行一个 glob，如 `lua/personal/**`、`*.private.lua`，`#` 开头为注释。文件名过滤**不能识别嵌入 Lua 的凭据**，请先检查内容，仅向可信机器发送。预览两分钟有效，确认发送的是预览时的快照。
 
+## 点击文件打开 Neovim（实验性）
+
+在 Coding 会话中，Pi 所有者点击聊天文件链接或 Files 文件树中的常见源码、文本文件时，插件会复用本会话同机器的 Neovim，断开时尝试重连，没有会话内条目时自动新建。带行号的链接会定位并居中。图片、PDF、HTML 和未知格式仍由 Pi Roam 预览。仅在 Normal 模式切换普通缓冲区，不强制保存或丢弃修改。机器不匹配、启动或打开失败时回退到原生预览。
+
+**默认开启，只在可信会话中使用。** 点击文件启动编辑器与手动连接具有相同权限：会运行目标机器上的 Neovim 配置、文件类型自动命令，并允许已有 `agent` 权限的同会话 Agent 在其中执行 Lua。可在编辑器右下角齿轮取消「使用 Neovim 打开文本文件（实验性）」，设置保存在当前浏览器中，关闭不会断开已有连接。
+
+无需修改 Pi Roam。插件临时包装会话的 `SessionSide.open`，依赖 `pi.files` 的内部行号存储约定；Pi Roam 升级可能影响接管或行号跳转。不支持包装时保留原生入口。
+
 ## 使用
 
 - 默认读取目标机器用户的 `init.lua`。选择「使用干净配置启动」可用 `--clean -i NONE` 排查配置问题。启动参数只在创建新进程时生效。
@@ -88,6 +96,7 @@ npm ci
 npm run check       # TypeScript strict、Prettier、Pi Roam plugin check
 npm test            # 渲染、输入、协议、真实 Neovim 和 Pi 会话 Agent 测试
 npm run test:e2e    # 需要 Google Chrome 和 nvim
+npm run test:files   # 文件链接、自动创建、复用、重连、行号与原生回退
 npm run test:session # 深色会话分栏、尺寸和切换标签回归测试
 npm run test:machine # 此设备的真实 Machine 通道、隔离配置、同步快捷键和写盘；不代表已验证 SSH
 ```

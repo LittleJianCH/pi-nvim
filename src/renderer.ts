@@ -64,6 +64,25 @@ export class Renderer {
   private busy = false;
   private disposed = false;
   private pending = false;
+  private deferred = false;
+  private paintedBg?: string;
+
+  // Keep consuming grid updates during startup, but paint only the final frame.
+  // A partial redraw must never be mistaken for the requested palette.
+  deferPaint(deferred: boolean) {
+    this.deferred = deferred;
+    if (!deferred && !this.pending) this.flush();
+  }
+
+  hasFrame(mode: "light" | "dark" | "native") {
+    if (this.pending || !this.rows.length || !this.columns) return false;
+    // Normal backgrounds in lua/pi-nvim/theme.lua.
+    return (
+      mode === "native" ||
+      this.rawBg === (mode === "light" ? 0xfcfcfc : 0x16191d)
+    );
+  }
+
   private density?: MediaQueryList;
 
   constructor(
@@ -114,8 +133,6 @@ export class Renderer {
     this.fg = color(this.rawFg, "#ffffff");
     this.bg = color(this.rawBg, "#000000");
     this.resolvedStyles.clear();
-    const parent = this.ctx.canvas.parentElement;
-    if (parent) parent.style.backgroundColor = this.bg;
   }
 
   private markAll(): void {
@@ -240,11 +257,16 @@ export class Renderer {
   }
 
   private flush(): void {
+    if (this.deferred) return;
     const { ctx, cellWidth: w, cellHeight: h } = this;
     const canvas = ctx.canvas;
     const width = this.columns * w;
     const height = this.rows.length * h;
     if (!width || !height) return;
+    if (canvas.parentElement && this.paintedBg !== this.bg) {
+      canvas.parentElement.style.backgroundColor = this.bg;
+      this.paintedBg = this.bg;
+    }
     const ratio = canvas.ownerDocument?.defaultView?.devicePixelRatio || 1;
     const pw = Math.round(width * ratio);
     const ph = Math.round(height * ratio);

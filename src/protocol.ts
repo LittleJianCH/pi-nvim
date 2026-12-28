@@ -30,7 +30,15 @@ export type PromptResult =
   | "promptOutside"
   | "promptMismatch"
   | "promptBusy";
+export type OpenFile = {
+  type: "openFile";
+  machine: string;
+  path: string;
+  line?: number;
+  id: number;
+};
 export type Frame =
+  | { type: "fileResult"; id: number; ok: boolean }
   | { type: "promptResult"; result: PromptResult }
   | { type: "statusline"; value: EditorStatus }
   | { type: "ready"; options: Options }
@@ -46,7 +54,8 @@ export const PROTOCOL_LIMITS = {
   maxRows: 300,
 } as const;
 
-export type ClientMessage = Request | { type: "promptEnter"; line: string };
+export type ClientMessage =
+  Request | OpenFile | { type: "promptEnter"; line: string };
 
 function within(value: unknown, max: number, min = 0): value is number {
   return (
@@ -66,6 +75,26 @@ export function parse(input: string): ClientMessage | null {
     return null;
   }
   switch (m?.type) {
+    case "openFile":
+      if (
+        within(m.id, Number.MAX_SAFE_INTEGER, 1) &&
+        typeof m.machine === "string" &&
+        m.machine.length > 0 &&
+        m.machine.length <= 200 &&
+        typeof m.path === "string" &&
+        m.path.startsWith("/") &&
+        m.path.length <= 4096 &&
+        !/[\x00-\x1f]/.test(m.path) &&
+        (m.line === undefined || within(m.line, 2147483647, 1))
+      )
+        return {
+          type: "openFile",
+          id: m.id,
+          machine: m.machine,
+          path: m.path,
+          ...(m.line !== undefined && { line: m.line }),
+        };
+      break;
     case "theme":
       if (m.mode === "light" || m.mode === "dark" || m.mode === "native")
         return { type: "theme", mode: m.mode };

@@ -16,6 +16,7 @@
     "test:e2e": "node --test test/roam.e2e.ts",
     "format": "prettier --write \"*.{tsx,ts,css}\" \"{src,test}/**/*.{ts,tsx,css}\" && stylua src/lua",
     "test:machine": "TEST_MACHINE=1 node --test test/roam.e2e.ts",
+    "test:files": "TEST_FILES=1 npm run test:e2e",
     "test:session": "TEST_SESSION=1 node --test test/roam.e2e.ts"
   },
   "peerDependencies": {

@@ -1,4 +1,4 @@
-local root, r, deadline, remote = ...
+local root, r, deadline, remote, file_pane = ...
 local api, uv, fn = vim.api, vim.uv, vim.fn
 local embedded = require('pinvim.embedded')
 local selection = embedded.selection
@@ -325,19 +325,23 @@ function handlers.open()
     vim.bo[target].buflisted = true
   end
   if target ~= b then
-    -- Only a numeric ID reaches Ex. Suppress autocommands, swap creation,
-    -- modelines and automatic writes while switching, preserving unsaved text.
+    -- Only a numeric ID reaches Ex. A person opening a file needs normal
+    -- BufEnter/filetype hooks. Keep agent navigation free of autocommands.
     with_options({ modelines = 0, autowrite = false, autowriteall = false }, function()
       api.nvim_cmd({
         cmd = 'buffer',
         args = { target },
-        mods = { hide = true, noautocmd = true, noswapfile = true },
+        mods = { hide = true, noautocmd = not file_pane, noswapfile = true },
       }, {})
     end)
     b = api.nvim_get_current_buf()
     assert(b == target and is_allowed_buffer(b), 'Could not open target buffer')
   end
-  return move_cursor(b, line, column)
+  local result = move_cursor(b, line, column)
+  if file_pane and r.line then
+    vim.cmd('normal! zz')
+  end
+  return result
 end
 
 local handler = handlers[r.tool]

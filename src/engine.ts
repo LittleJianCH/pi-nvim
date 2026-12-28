@@ -183,6 +183,7 @@ export class Engine {
   async bridge(
     request: BridgeRequest,
     authorized: () => boolean = () => true,
+    origin: "agent" | "file-pane" = "agent",
   ): Promise<unknown> {
     if (this.stopped) throw this.stopped;
     if (!this.started || !this.root) throw new Error("Editor not ready");
@@ -197,6 +198,7 @@ export class Engine {
         prepared,
         Date.now() + this.clockOffset + 10000,
         this.remote,
+        origin === "file-pane",
       ),
     );
     if (request.tool !== "lua") return result;
