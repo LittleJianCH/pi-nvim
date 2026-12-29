@@ -37,6 +37,9 @@ import { invokeShared, type Grant } from "./src/access.ts";
 import { install, snapshot } from "./src/config-sync.ts";
 import { serveMachines } from "./src/machine-server.ts";
 import type { Options } from "./src/protocol.ts";
+import { pluginFile } from "@earendil-works/chord/plugins";
+import { loadLua } from "./src/lua.ts";
+import { Engine } from "./src/engine.ts";
 import { EditorSession, type Ticket } from "./src/session.ts";
 
 const route = nvim.route("attach");
@@ -146,6 +149,7 @@ async function watchWhileOpen<T, C, R extends { release(): void }>(
 }
 
 export default defineFacet((host) => {
+  const lua = loadLua(pluginFile);
   const channel = serveMachines(host);
   const grants = new Map<string, Grant>();
   const sessions = new Map<string, EditorSession>();
@@ -518,6 +522,7 @@ export default defineFacet((host) => {
               },
               () => sessions.delete(sessionId),
               link?.start,
+              (opts, onExit, start) => new Engine(lua, opts, onExit, start),
             );
             sessions.set(sessionId, session);
           }

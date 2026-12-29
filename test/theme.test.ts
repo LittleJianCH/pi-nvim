@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { Engine } from "../src/engine.ts";
+import { lua } from "./lua-fixture.ts";
 import { parse } from "../src/protocol.ts";
 
 const binary = process.env.NVIM_BIN || "nvim";
@@ -22,6 +23,7 @@ test(
   { skip, timeout: 10000 },
   async (t) => {
     const engine = new Engine(
+      lua,
       { binary, cwd: process.cwd(), clean: true },
       () => {},
     );

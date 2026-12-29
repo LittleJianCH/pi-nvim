@@ -55,7 +55,7 @@ async function session(t: TestContext, mode: "real" | "echo" | "selection") {
     assert.ok(code.includes(anchor), "Update the staged grant fixture");
     writeFileSync(
       path,
-      `import { Engine } from "./src/engine.ts";\n${code.replace(
+      code.replace(
         anchor,
         `${anchor}
       if (caller.kind === "agent") grants.set(thing, {
@@ -64,7 +64,7 @@ async function session(t: TestContext, mode: "real" | "echo" | "selection") {
           mode === "echo"
             ? "async args => ({thing,args})"
             : `async args=>{
-          const engine=new Engine({cwd:${JSON.stringify(root)},binary:${JSON.stringify(process.env.NVIM_BIN || "nvim")},clean:true},()=>{});
+          const engine=new Engine(lua,{cwd:${JSON.stringify(root)},binary:${JSON.stringify(process.env.NVIM_BIN || "nvim")},clean:true},()=>{});
           try{
             await engine.attach(80,24,()=>{});
             engine.input({type:'keys', keys:'i未保存的文本<Esc>0v2l'});
@@ -77,7 +77,7 @@ async function session(t: TestContext, mode: "real" | "echo" | "selection") {
         }`
         }
       });`,
-      )}`,
+      ),
     );
   }
   const server = await testServer(

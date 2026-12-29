@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { Engine } from "../src/engine.ts";
+import { lua } from "./lua-fixture.ts";
 
 const binary = process.env.NVIM_BIN || "nvim";
 const config = {
@@ -23,7 +24,7 @@ async function setup(t: TestContext) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "pinvim-bridge-")));
   const cwd = join(base, "root");
   mkdirSync(cwd);
-  const engine = new Engine({ cwd, binary, clean: true }, () => {});
+  const engine = new Engine(lua, { cwd, binary, clean: true }, () => {});
   t.after(() => {
     engine.dispose();
     rmSync(base, { recursive: true, force: true });

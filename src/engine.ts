@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { prepareBridge, type BridgeRequest } from "./bridge.ts";
-import { installLua, callLua } from "./lua.ts";
+import type { Lua } from "./lua.ts";
 import type { EditorStatus } from "./status.ts";
 import { launch, type MachineStarter, type Transport } from "./transport.ts";
 import { decodeMultiStream, encode } from "@msgpack/msgpack";
@@ -15,6 +15,7 @@ type Pending = {
 
 /** One embedded editor. Only the UI comes and goes with the client. */
 export class Engine {
+  private readonly lua: Lua;
   private readonly transport: Transport;
   private readonly remote: boolean;
   private clockOffset = 0;
@@ -31,10 +32,12 @@ export class Engine {
   private stopped?: Error;
 
   constructor(
+    lua: Lua,
     options: Options,
     onExit: (reason: string, cleanExit: boolean) => void,
     start?: MachineStarter,
   ) {
+    this.lua = lua;
     this.onExit = onExit;
     this.remote = !!start;
     this.transport = launch(
@@ -70,7 +73,7 @@ export class Engine {
       if (!this.started) {
         const result = await this.request(
           "nvim_exec_lua",
-          installLua(this.remote),
+          this.lua.install(this.remote),
         );
         if (this.remote) {
           if (
@@ -128,12 +131,12 @@ export class Engine {
         ]);
         break;
       case "theme":
-        this.send([2, "nvim_exec_lua", callLua("theme", msg.mode)]);
+        this.send([2, "nvim_exec_lua", this.lua.call("theme", msg.mode)]);
         break;
       case "statusline":
         if (msg.enabled !== this.statusEnabled) {
           this.statusEnabled = msg.enabled;
-          this.send([2, "nvim_exec_lua", callLua("status", msg.enabled)]);
+          this.send([2, "nvim_exec_lua", this.lua.call("status", msg.enabled)]);
         }
         break;
       case "keys":
@@ -192,7 +195,7 @@ export class Engine {
     if (this.pending.size >= 32) throw new Error("Editor busy");
     const result = await this.request(
       "nvim_exec_lua",
-      callLua(
+      this.lua.call(
         "agent",
         prepared,
         Date.now() + this.clockOffset + 10000,

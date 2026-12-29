@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import plugin from "../plugin.json" with { type: "json" };
 import { Engine } from "../src/engine.ts";
+import { lua } from "./lua-fixture.ts";
 import { OverlayState } from "../src/overlay-state.ts";
 
 const options = {
@@ -45,7 +46,7 @@ test(
   "Pi intro follows the grid and yields the first key to the empty buffer",
   { skip, timeout: 10000 },
   async (t) => {
-    const engine = new Engine(options, () => {});
+    const engine = new Engine(lua, options, () => {});
     t.after(() => engine.dispose());
     const grid: string[][] = [];
     const text = () => grid.map((row) => row.join("").trimEnd()).join("\n");
@@ -92,7 +93,7 @@ test(
   { skip, timeout: 15000 },
   async (t) => {
     const exits: string[] = [];
-    const engine = new Engine(options, (reason) => exits.push(reason));
+    const engine = new Engine(lua, options, (reason) => exits.push(reason));
     t.after(() => engine.dispose());
     const first = screen();
     await engine.attach(72, 14, first.redraw);
@@ -128,6 +129,7 @@ test(
 test("a missing binary rejects pending attachment and reports exit once", async (t) => {
   const exits: string[] = [];
   const engine = new Engine(
+    lua,
     { ...options, binary: "/nonexistent/pi-nvim-test" },
     (reason) => exits.push(reason),
   );
@@ -144,7 +146,7 @@ test(
   { skip },
   async () => {
     const exits: string[] = [];
-    const engine = new Engine(options, (reason) => exits.push(reason));
+    const engine = new Engine(lua, options, (reason) => exits.push(reason));
     const attaching = engine.attach(72, 14, () => {});
     engine.dispose();
     engine.dispose();
@@ -171,7 +173,7 @@ function configuredEngine(t: test.TestContext, init: string) {
       XDG_STATE_HOME: root,
       XDG_CACHE_HOME: root,
     };
-    engine = new Engine({ ...options, cwd: root, clean: false }, () => {});
+    engine = new Engine(lua, { ...options, cwd: root, clean: false }, () => {});
   } finally {
     process.env = env;
   }
@@ -223,7 +225,7 @@ test(
   "native statusline follows the active window and restores Vim options",
   { skip, timeout: 15000 },
   async (t) => {
-    const engine = new Engine(options, () => {});
+    const engine = new Engine(lua, options, () => {});
     t.after(() => engine.dispose());
     let latest: import("../src/status.ts").EditorStatus | undefined;
     const ui = screen();
@@ -268,7 +270,7 @@ test(
   "reattaching reuses the embedded Lua module instance",
   { skip, timeout: 15000 },
   async (t) => {
-    const engine = new Engine(options, () => {});
+    const engine = new Engine(lua, options, () => {});
     t.after(() => engine.dispose());
     const first = screen();
     await engine.attach(80, 16, first.redraw);
@@ -291,7 +293,7 @@ test(
   ":: sends text and exact unsaved Visual selections, including after reattach",
   { skip, timeout: 15000 },
   async (t) => {
-    const engine = new Engine(options, () => {});
+    const engine = new Engine(lua, options, () => {});
     t.after(() => engine.dispose());
     const prompts: unknown[][] = [];
     const ui = screen();
@@ -328,7 +330,7 @@ test(
   "full-width colon expands only at an empty Ex prompt or default Visual range",
   { skip, timeout: 15000 },
   async (t) => {
-    const engine = new Engine(options, () => {});
+    const engine = new Engine(lua, options, () => {});
     t.after(() => engine.dispose());
     const overlay = new OverlayState();
     await engine.attach(80, 16, (events) => overlay.redraw(events));

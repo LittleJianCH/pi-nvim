@@ -1,7 +1,7 @@
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { WebSocketHandle } from "@earendil-works/pi-roam/v1/server";
 import type { Grant } from "./access.ts";
-import { Engine } from "./engine.ts";
+import type { Engine } from "./engine.ts";
 import { promptText } from "./prompt.ts";
 import {
   parse,
@@ -52,13 +52,12 @@ export class EditorSession {
   constructor(
     options: Options,
     remove: () => void,
-    start?: MachineStarter,
+    start: MachineStarter | undefined,
     createEngine: (
       options: Options,
       onExit: (reason: string, cleanExit: boolean) => void,
       start?: MachineStarter,
-    ) => SessionEngine = (opts, onExit, starter) =>
-      new Engine(opts, onExit, starter),
+    ) => SessionEngine,
   ) {
     this.options = options;
     this.remove = remove;

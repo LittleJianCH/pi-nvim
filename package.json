@@ -4,13 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:lua": "node scripts/bundle-lua.mjs",
-    "prepare": "npm run build:lua",
-    "precheck": "npm run build:lua",
-    "pretest": "npm run build:lua",
-    "pretest:e2e": "npm run build:lua",
-    "pretest:session": "npm run build:lua",
-    "pretest:machine": "npm run build:lua",
     "check": "tsc --noEmit && prettier --check \"*.{tsx,ts,css}\" \"{src,test}/**/*.{ts,tsx,css}\" && stylua --check src/lua && pi-roam plugin check .",
     "test": "node --test test/*.test.ts",
     "test:e2e": "node --test test/roam.e2e.ts",
@@ -27,6 +20,7 @@
     "@msgpack/msgpack": "^3.1.2"
   },
   "devDependencies": {
+    "@earendil-works/chord": "1.11.0",
     "@earendil-works/pi-roam": "1.11.0",
     "@johnnymorganz/stylua-bin": "^2.7.0",
     "@types/node": "^26",

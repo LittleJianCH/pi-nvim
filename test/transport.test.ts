@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Engine } from "../src/engine.ts";
+import { lua } from "./lua-fixture.ts";
 import type { MachineStarter } from "../src/transport.ts";
 
 const binary = process.env.NVIM_BIN || "nvim";
@@ -79,6 +80,7 @@ vim.fn.writefile({vim.env.NVIM_APPNAME}, 'loaded')`,
     };
     const exits: string[] = [];
     const engine = new Engine(
+      lua,
       { ...options, clean: false, synced: true },
       (reason) => exits.push(reason),
       start,
@@ -128,6 +130,7 @@ vim.fn.writefile({vim.env.NVIM_APPNAME}, 'loaded')`,
 test("machine startup failure rejects attach without local fallback", async () => {
   const exits: string[] = [];
   const engine = new Engine(
+    lua,
     options,
     (reason) => exits.push(reason),
     async ({ argv, env }) => {
@@ -145,7 +148,7 @@ test("machine startup failure rejects attach without local fallback", async () =
 
 test("late machine handle is closed after disposal without sending queued RPCs", async () => {
   const pending = Promise.withResolvers<Awaited<ReturnType<MachineStarter>>>();
-  const engine = new Engine(options, assert.fail, () => pending.promise);
+  const engine = new Engine(lua, options, assert.fail, () => pending.promise);
   const attaching = engine.attach(80, 24, () => {});
   engine.dispose();
   await assert.rejects(attaching, /disposed/);

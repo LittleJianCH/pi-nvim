@@ -89,7 +89,7 @@ Neovim 可以运行 shell 命令，工作目录不是沙箱。只允许已登录
 
 ## 开发与验证
 
-内嵌 Lua 源码位于 `src/lua/pi-nvim/`。`npm ci`、检查和测试会自动打包；修改 Lua 后可单独运行 `npm run build:lua`，再在 Pi 中应用更改。`src/lua/bundle.json` 是生成文件，不要手改。每个 Neovim 进程首次连接时由 `init.lua` 在内存中编译模块，之后只发送 `dispatch.lua` 和 Msgpack 参数。重新连接复用模块，不写入用户的 Neovim 配置。
+内嵌 Lua 源码位于 `src/lua/pi-nvim/`。服务端加载插件时用 Chord 的 `pluginFile()` 直接读取源码，无需预构建，也不要求远程机器安装这些文件。修改 Lua 后需重新加载服务端插件并新建编辑器进程。每个 Neovim 进程首次连接时由 `init.lua` 在内存中编译模块，之后只发送 `dispatch.lua` 和 Msgpack 参数。重新连接复用模块，不写入用户的 Neovim 配置。
 
 ```sh
 npm ci
