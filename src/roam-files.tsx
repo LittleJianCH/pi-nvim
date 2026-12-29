@@ -18,7 +18,13 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect, useRef } from "react";
 import { Editor, messages } from "../contract.ts";
-import { preference, isTextPath, openFile, running } from "./file-opener.ts";
+import {
+  preference,
+  canTryEditor,
+  chipLine,
+  openFile,
+  running,
+} from "./file-opener.ts";
 
 // Private pi.files convention (1.11): file-links sets this before side.open.
 const askedLines = plugin("pi.files").pageSlot<
@@ -69,6 +75,24 @@ function Install({ session, side }: { session: SessionId; side: SessionSide }) {
     let creating: Promise<ThingId> | undefined;
     let last: AbortController | undefined;
     let live = true;
+    // Pi 1.11 strips :line before resolving an answer chip asynchronously.
+    // Keep the label for this press only; FileLinks' explicit slot wins.
+    let pending: { label: string; until: number } | undefined;
+    function capture(event: MouseEvent) {
+      pending = undefined;
+      if (!(event.target instanceof Element)) return;
+      const chip = event.target.closest("[data-mention-open]");
+      if (
+        !chip ||
+        chip
+          .closest("[data-transcript-session]")
+          ?.getAttribute("data-transcript-session") !== session
+      )
+        return;
+      const label = chip.querySelector('[data-file-chip="said"]')?.textContent;
+      if (label?.startsWith("@"))
+        pending = { label: label.slice(1), until: performance.now() + 10000 };
+    }
     function editor(machine: string) {
       const { managed, make, overlap } = current.current;
       if (managed.kind !== "ready") return;
@@ -102,13 +126,15 @@ function Install({ session, side }: { session: SessionId; side: SessionSide }) {
         options?.focus === false
       )
         return native();
+      const click = pending;
+      pending = undefined;
       last?.abort();
       const { signal } = (last = new AbortController());
       const spot = value as { machine: string; path: string } | undefined;
       if (
         typeof spot?.machine !== "string" ||
         typeof spot.path !== "string" ||
-        !isTextPath(spot.path)
+        !canTryEditor(spot.path)
       )
         return native();
       try {
@@ -116,7 +142,11 @@ function Install({ session, side }: { session: SessionId; side: SessionSide }) {
         const { machine, path } = spot;
         const slot = slotOf(host, askedLines, `${machine} ${path}`);
         const ask = slot.read();
-        const line = ask?.reveal ? ask.line : undefined;
+        const line = ask?.reveal
+          ? ask.line
+          : click && performance.now() <= click.until
+            ? chipLine(click.label, path)
+            : undefined;
         if (
           line !== undefined &&
           (!Number.isInteger(line) || line < 1 || line > 2147483647)
@@ -127,7 +157,7 @@ function Install({ session, side }: { session: SessionId; side: SessionSide }) {
         if (line !== undefined) slot.set(undefined);
         const fallback = () => {
           if (signal.aborted) return;
-          if (line !== undefined) slot.set(ask);
+          if (line !== undefined) slot.set({ line, reveal: true });
           native();
         };
         void Promise.resolve(selected)
@@ -147,11 +177,13 @@ function Install({ session, side }: { session: SessionId; side: SessionSide }) {
       }
     };
     side.open = patched;
+    document.addEventListener("click", capture, true);
     return () => {
+      document.removeEventListener("click", capture, true);
       live = false;
       last?.abort();
       if (side.open === patched) side.open = original;
     };
-  }, [side, host]);
+  }, [side, host, session]);
   return null;
 }

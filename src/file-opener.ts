@@ -1,30 +1,32 @@
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import type { OpenFile } from "./protocol.ts";
 
-// Only claim common text formats. Unknown extensions and native media viewers
-// stay with Files. The server separately validates the machine and file.
-const extensions = new Set(
-  `
-  js jsx mjs cjs ts tsx mts cts vue svelte astro css scss sass less
-  json jsonc json5 jsonl md mdx markdown txt log csv tsv xml yaml yml toml
-  ini conf cfg properties sql graphql proto lua vim py pyi rb php go rs swift
-  kt kts java scala dart c h cc hh cpp hpp cxx hxx cs sh bash zsh fish ex exs
-  erl hs r zig nix patch diff gitignore editorconfig
-`
-    .trim()
-    .split(/\s+/),
-);
-const names = /^(makefile|dockerfile|readme|license|\.env(?:\.[a-z0-9_-]+)?)$/i;
-export function isTextPath(path: string) {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  const dot = name.lastIndexOf(".");
+// Leave native media previews alone. Neovim checks the actual bytes on
+// the target machine before adding a buffer, including for extensionless files.
+const nativePreview =
+  /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg|pdf|mp3|m4a|aac|wav|flac|ogg|oga|opus|mp4|m4v|mov|webm|ogv)$/i;
+export function canTryEditor(path: string) {
   return (
     path.startsWith("/") &&
     path.length <= 4096 &&
     !/[\x00-\x1f]/.test(path) &&
-    (names.test(name) ||
-      (dot >= 0 && extensions.has(name.slice(dot + 1).toLowerCase())))
+    !nativePreview.test(path)
   );
+}
+
+// Transcript answer chips keep the location only in the displayed label.
+// Match the resolved path, never use label text to choose a file.
+export function chipLine(label: string, path: string) {
+  const match = /(?::(\d+)(?:[:-]\d+)?|#L(\d+)(?:-L?\d+)?)$/.exec(label);
+  if (!match) return;
+  const line = Number(match[1] ?? match[2]);
+  const written = label.slice(0, match.index).replace(/^file:\/\//, "");
+  const relative = written.replace(/^(?:~\/|(?:\.{1,2}\/)+)/, "");
+  if (!relative || line < 1 || line > 2147483647) return;
+  if (
+    written.startsWith("/") ? path === written : path.endsWith("/" + relative)
+  )
+    return line;
 }
 
 export const preference = "pinvim.editor.openFiles";

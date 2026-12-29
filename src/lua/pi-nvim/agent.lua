@@ -299,7 +299,21 @@ function handlers.open()
     path = assert(uv.fs_realpath(path), 'Cannot resolve file')
   end
   assert(is_valid_file(path, false) and uv.fs_realpath(path) == path, 'Expected a file')
-  assert(uv.fs_stat(path).size <= MAX_OPEN_BYTES, 'File too large')
+  local expected = assert(uv.fs_stat(path))
+  assert(expected.size <= MAX_OPEN_BYTES, 'File too large')
+  if file_pane then
+    -- Sample before bufadd so rejected files never trigger filetype hooks.
+    local sample = with_open_file(path, function(fd)
+      local stat = assert(uv.fs_fstat(fd))
+      assert(
+        stat.type == 'file' and stat.dev == expected.dev and stat.ino == expected.ino,
+        'File changed'
+      )
+      return uv.fs_read(fd, 8192, 0)
+    end)
+    -- Allow whitespace and ANSI escapes in logs, but not NUL or binary controls.
+    assert(sample and not sample:find('[%z\1-\6\14-\26\28-\31\127]'), 'Expected a text file')
+  end
   assert(
     vim.bo[b].bufhidden == '' or vim.bo[b].bufhidden == 'hide',
     'Cannot safely hide buffer'

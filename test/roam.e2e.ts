@@ -113,8 +113,9 @@ test(
       const names = ["first.ts", "second.lua", "native.txt", "fallback.txt"];
       for (const name of names)
         writeFileSync(join(root, name), "one\ntwo\nthree\n");
+      writeFileSync(join(root, "lib.rs"), "// line\n".repeat(400));
       const fixture = `import {FileLinks,useFileLink} from '@earendil-works/pi-roam/v1/web/files';
-        function TestLinks(){return <>${names.map((name) => `<TestLink path={${JSON.stringify(join(root, name))}}/>`).join("")}</>}
+        function TestLinks({session}){const link=useFileLink(${JSON.stringify(join(root, "lib.rs"))});return <><div data-transcript-session={session}><button data-mention-open="file" onClick={()=>link?.()}><span data-file-chip="said">@lib.rs:352</span></button></div>${names.map((name) => `<TestLink path={${JSON.stringify(join(root, name))}}/>`).join("")}</>}
         function TestLink({path}){const link=useFileLink(path);return link?<button onClick={()=>link(2)}>{path.split('/').pop()}</button>:null}`;
       writeFileSync(
         entry,
@@ -122,7 +123,7 @@ test(
           "\n" +
           readFileSync(entry, "utf8").replace(
             "commands: FileInterceptor,",
-            "commands: props => <><FileInterceptor {...props}/><FileLinks session={props.session}><TestLinks/></FileLinks></>,",
+            "commands: props => <><FileInterceptor {...props}/><FileLinks session={props.session}><TestLinks session={props.session}/></FileLinks></>,",
           ),
       );
     }
@@ -179,6 +180,9 @@ test(
           );
           await bar.getByText("first.ts").waitFor();
           await bar.getByText("2:1", { exact: true }).waitFor();
+          await click("@lib.rs:352");
+          await bar.getByText("lib.rs").waitFor();
+          await bar.getByText("352:1", { exact: true }).waitFor();
           await click("second.lua");
           await bar.getByText("second.lua").waitFor();
           assert.equal(await p.locator('[data-pane-tab^="thing:"]').count(), 1);

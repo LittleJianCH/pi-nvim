@@ -4,31 +4,36 @@ import type { ThingId } from "@earendil-works/pi-roam/v1";
 import {
   connectFiles,
   fileResult,
-  isTextPath,
+  canTryEditor,
+  chipLine,
   openFile,
   unavailable,
 } from "../src/file-opener.ts";
 import { parse, type OpenFile } from "../src/protocol.ts";
 
-test("file routing leaves media, relative paths and unknown extensions to Files", () => {
+test("file routing reserves media for Files and allows arbitrary text candidates", () => {
   for (const path of [
     "/src/app.tsx",
     "/tmp/some | names.lua",
     "/README",
+    "/a.bin",
+    "/a.html",
+    "/script",
+    "/.gitconfig",
     "/config.YAML",
     "/Makefile",
   ])
-    assert.ok(isTextPath(path));
+    assert.ok(canTryEditor(path));
   for (const path of [
     "relative.ts",
     "/a/b\n.ts",
     "/img.png",
     "/a.pdf",
     "/a.mp4",
-    "/a.bin",
-    "/a.html",
+    "/a.SVG",
+    "/a.mp3",
   ])
-    assert.equal(isTextPath(path), false);
+    assert.equal(canTryEditor(path), false);
 });
 
 test("startup coalesces clicks, ignores stale results and never crosses machines", () => {
@@ -89,4 +94,20 @@ test("the UI file frame accepts data, not arbitrary RPC or bridge tools", () => 
     { line: 2.5 },
   ])
     assert.equal(request(bad), null);
+});
+
+test("answer chip locations only apply to the resolved file", () => {
+  const path = "/work/compiler/db/src/lib.rs";
+  assert.equal(chipLine("compiler/db/src/lib.rs:352", path), 352);
+  assert.equal(chipLine("file://" + path + "#L352-L360", path), 352);
+  assert.equal(chipLine("./lib.rs:352:10", path), 352);
+  assert.equal(chipLine("lib.rs:352-360", path), 352);
+  for (const label of [
+    "other/lib.rs:352",
+    "lib.rs:0",
+    "lib.rs:2147483648",
+    "lib.rs",
+    "b.rs:352",
+  ])
+    assert.equal(chipLine(label, path), undefined);
 });

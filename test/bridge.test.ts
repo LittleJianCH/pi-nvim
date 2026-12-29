@@ -230,3 +230,30 @@ test("agent Lua edits and splits the connected Neovim", config, async (t) => {
   await assert.rejects(lua("return string.rep('x', 65537)"), /too large/);
   assert.deepEqual(await lua("return false"), { value: false });
 });
+
+test(
+  "file pane samples contents before changing buffers",
+  config,
+  async (t) => {
+    const { cwd, bridge } = await setup(t);
+    const open = (path: string) =>
+      bridge({ tool: "open", path }, undefined, "file-pane");
+    for (const [name, text] of [
+      [".gitconfig", ""],
+      ["Cargo.lock", "version = 4"],
+      ["script", "#!/bin/sh\necho 你好\n"],
+    ] as const) {
+      const path = join(cwd, name);
+      writeFileSync(path, text);
+      assert.partialDeepStrictEqual(await open(path), { path });
+    }
+    for (const bytes of ["abc\0def", "\x01\x02"]) {
+      const path = join(cwd, "binary.txt");
+      writeFileSync(path, bytes);
+      await assert.rejects(open(path), /Expected a text file/);
+      assert.partialDeepStrictEqual(await bridge({ tool: "context" }), {
+        path: join(cwd, "script"),
+      });
+    }
+  },
+);
